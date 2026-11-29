@@ -1,0 +1,39 @@
+# Getting started
+
+## First start: choose how JXMPOSE talks to your audio interface
+
+When JXMPOSE starts it shows the **Audio/MIDI Setup** window (later:
+*Window › Audio/MIDI Setup*).
+
+| Setting | What to choose |
+|---|---|
+| **Audio System** | **JACK/PipeWire** on a desktop with PipeWire (most current Linux distributions): JXMPOSE then plays together with your browser and other apps. **ALSA** talks to the interface directly and alone (lowest latency, other apps are silent meanwhile). |
+| **Device** | your audio interface (e.g. *Scarlett 18i20*) |
+| **Sample rate** | 48 kHz is a good default |
+| **Buffer size** | 256 to start with; smaller = less delay when you play live, but more load on the computer. If you hear clicks and dropouts, make it bigger. |
+
+Click **Start**. If the window says the engine is running you are ready.
+
+![The Audio/MIDI Setup window](images/audio-setup.png)
+
+## Your first project
+
+1. *Session › New* (`Ctrl+N`): give it a name and a folder. A **session** is
+   one song or project; everything (recordings, edits, mixer settings) is
+   kept in that folder.
+2. Add a track: *Track › Add Track, Bus or VCA…* (`Ctrl+Shift+N`), or
+   double-click the empty area under the tracks.
+   - **Audio track** for a microphone or a guitar,
+   - **MIDI track** for a virtual instrument (choose the instrument in the
+     same dialog, e.g. *ACE Fluid Synth* or *ACE Reasonable Synth*).
+3. Choose the input of the track in the dialog (for audio: the input of your
+   interface the microphone is plugged into).
+4. Save often: `Ctrl+S`. *Session › Snapshot* (`Ctrl+Shift+S`) keeps a copy
+   of the current state you can go back to.
+
+To open a project later: *Session › Open* (`Ctrl+O`) or *Session › Recent*
+(`Ctrl+Shift+O`).
+
+---
+
+[‹ Installing](install.md) · [Contents](README.md) · [The screen ›](the-screen.md)

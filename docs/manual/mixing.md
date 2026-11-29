@@ -1,0 +1,55 @@
+# Mixing
+
+## The mixer
+
+Open it with **Mix** in the transport bar or `Alt+M` (again: back to the
+editor). Every track is a vertical **strip**: input and plugins at the top,
+then the channel strip, sends, pan, the **fader** with its meter, and the
+name at the bottom in the track colour. Sections fold open and closed with
+their headers (remembered). The mixer sidebar has tabs for *Visibility*,
+*Groups*, *Plugins* and *Templates*, and *Mixer Scenes* (store and recall
+whole mixer settings).
+
+![The mixer](images/mixer.png)
+
+## Adding plugins (effects and instruments)
+
+- **Plugins** tab in the right zone of the editor, or in the mixer sidebar:
+  type to search (from the first letter), **double-click** a plugin to put
+  it on the selected tracks, or **drag** it onto a track's insert slot.
+- Double-click a plugin in a track to open its window. Right-click for
+  bypass, presets and removal.
+- JXMPOSE's own plugins and the bundled ACE plugins open as hardware-style
+  panels: drag or scroll a knob (`Shift`: fine), double-click resets it,
+  `Ctrl`+middle-click learns a MIDI controller. *Edit with generic
+  controls* in the right-click menu shows plain sliders.
+
+## Channel strip: Gate, EQ, Comp
+
+Every track has **Gate**, **EQ** and **Comp** buttons in the Inspector (and in
+the mixer strip). The first click adds the module, later clicks switch it on
+and off; right-click to edit or remove it. The EQ shows its curve
+(double-click it for all bands), the compressor how much it reduces.
+
+**Compare EQs:** right-click the EQ curve and choose another track. Both
+spectra are drawn behind the curve, and frequencies where both are loud
+(e.g. kick drum and bass) are marked **red**: cut one of them there.
+
+## Quick Controls
+
+Eight knobs per track in the Inspector. They control the first settings of
+the track's instrument; right-click a knob to assign any setting of any
+plugin on the track. `Ctrl`+middle-click a knob and move a knob on your MIDI
+controller to link them.
+
+## Loudness: the Meter tab
+
+The **Meter** tab in the right zone shows the master level (peak) and the
+**loudness** (LUFS: momentary, short-term, integrated, loudness range, true
+peak). Set the target loudness (*Preferences › Metering*, default
+−14 LUFS for streaming). The difference to the target is shown in colour:
+orange too quiet, green on target, red too loud.
+
+---
+
+[‹ Edit Notes: correcting a vocal](edit-notes.md) · [Contents](README.md) · [Bundled plugins ›](plugins.md)

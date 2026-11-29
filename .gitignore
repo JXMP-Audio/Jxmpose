@@ -155,3 +155,7 @@ waf3-*
 
 # local test sessions (not part of the source)
 /test-sessions/
+
+# local only: assistant notes and to-do lists
+/CLAUDE.md
+/nutempo-todo
