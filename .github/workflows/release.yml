@@ -149,7 +149,7 @@ jobs:
           mkdir -p build && curl -fsSL -o asio.zip https://www.steinberg.net/asiosdk
           unzip -q asio.zip -d build   # build/ASIOSDK (Windows ignores case: FindASIO looks for asiosdk*)
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$MINGW_PREFIX" \
-            -DPA_USE_ASIO=ON -DPA_USE_JACK=OFF -DPA_BUILD_SHARED_LIBS=ON
+            -DPA_USE_ASIO=ON -DPA_USE_JACK=OFF -DPA_BUILD_SHARED_LIBS=OFF   # linked statically (portaudio wscript: stlib)
           cmake --build build && cmake --install build
           grep -E '^(Libs|Cflags)' "$MINGW_PREFIX/lib/pkgconfig/portaudio-2.0.pc"
 
