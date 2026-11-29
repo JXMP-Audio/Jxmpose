@@ -19,7 +19,13 @@ echo "packaging $NAME ($DIR) from $EXE into $DEST"
 rm -rf "$DEST"
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
-./waf install --destdir="$STAGE" >/dev/null
+# waf runs in Windows' Python: it needs the destination as a Windows path (/tmp would be D:\tmp)
+./waf install --destdir="$(cygpath -m "$STAGE")" >/dev/null
+# where the data landed (the prefix may add folders under the destination)
+SHARE=$(find "$STAGE" -type d -path "*/share/$DIR" | head -n1)
+[ -n "$SHARE" ] || { echo "no share/$DIR in the install:"; find "$STAGE" -maxdepth 4 -type d; exit 1; }
+ROOT=$(dirname "$(dirname "$SHARE")")
+echo "installed into $ROOT"
 
 mkdir -p "$DEST/bin" "$DEST/share" "$DEST/lib"
 cp "$EXE" "$DEST/bin/$NAME.exe"
@@ -50,9 +56,9 @@ for b in "$PREFIX"/lib/lv2/*.lv2; do
 done
 
 # data: share/<dir> plus etc/<dir> merged into it
-cp -r "$STAGE"/share/"$DIR" "$DEST/share/"
-cp -r "$STAGE"/etc/"$DIR"/* "$DEST/share/$DIR/"
-[ -d "$STAGE/share/locale" ] && cp -r "$STAGE/share/locale" "$DEST/share/"
+cp -r "$SHARE" "$DEST/share/"
+[ -d "$ROOT/etc/$DIR" ] && cp -r "$ROOT/etc/$DIR"/* "$DEST/share/$DIR/"
+[ -d "$ROOT/share/locale" ] && cp -r "$ROOT/share/locale" "$DEST/share/"
 cp gtk2_ardour/icons/cursor_square/* "$DEST/share/$DIR/icons/" 2>/dev/null || true
 cp COPYING "$DEST/share/"
 find "$DEST" -name '*.dll.a' -delete
