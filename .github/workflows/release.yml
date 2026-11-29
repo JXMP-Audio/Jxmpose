@@ -136,7 +136,22 @@ jobs:
             fftw:p libsndfile:p libsamplerate:p rubberband:p aubio:p vamp-plugin-sdk:p
             lilv:p serd:p sord:p sratom:p lv2:p fluidsynth:p
             taglib:p curl:p libarchive:p libusb:p liblo:p libwebsockets:p libxml2:p
-            libogg:p libpng:p fontconfig:p portaudio:p
+            libogg:p libpng:p fontconfig:p cmake:p ninja:p
+
+      # PortAudio of our own, like Ardour's Windows builds: with ASIO (Steinberg's SDK, GPLv3) and without
+      # JACK (MSYS2's PortAudio needs libjack and has no ASIO)
+      - name: PortAudio with ASIO
+        env:
+          PA_COMMIT: e8138474e338f545361065776a30878022c26106
+        run: |
+          mkdir -p ../pa && cd ../pa
+          git init -q . && git fetch -q --depth 1 https://github.com/PortAudio/portaudio.git "$PA_COMMIT" && git checkout -q FETCH_HEAD
+          mkdir -p build && curl -fsSL -o asio.zip https://www.steinberg.net/asiosdk
+          unzip -q asio.zip -d build && mv build/ASIOSDK build/asiosdk
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$MINGW_PREFIX" \
+            -DPA_USE_ASIO=ON -DPA_USE_JACK=OFF -DPA_BUILD_SHARED_LIBS=ON
+          cmake --build build && cmake --install build
+          grep -E '^(Libs|Cflags)' "$MINGW_PREFIX/lib/pkgconfig/portaudio-2.0.pc"
 
       - name: Ardour tags
         run: git fetch --no-tags https://github.com/Ardour/ardour.git 'refs/tags/9.*:refs/tags/9.*' && git describe HEAD
