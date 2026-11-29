@@ -179,17 +179,18 @@ jobs:
           (cd out && zip -qr9 "../Jxmpose-$VERSION-windows-x64.zip" Jxmpose)
           ls -la Jxmpose-*.zip
 
-      - name: Smoke test
-        # a GUI program: its output only shows when redirected
-        run: |
-          cmd //c "out\Jxmpose\bin\JXMPOSE.exe --version > version.txt 2>&1" || true
-          cat version.txt
-          grep -q JXMPOSE version.txt
-
       - uses: actions/upload-artifact@v4
         with:
           name: windows-x64
           path: Jxmpose-*.zip
+
+      - name: Smoke test
+        # a GUI program: its output only shows when redirected. Missing DLLs are listed first.
+        run: |
+          ntldd -R out/Jxmpose/bin/JXMPOSE.exe | grep -i 'not found' || echo "all DLLs found"
+          cmd //c "out\\Jxmpose\\bin\\JXMPOSE.exe --version > version.txt 2>&1" && echo "exit code 0" || echo "exit code $?"
+          cat version.txt
+          grep -q JXMPOSE version.txt
 
   release:
     needs: [linux, windows]
