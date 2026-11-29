@@ -30,7 +30,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential pkg-config python3 gettext file \
+            build-essential pkg-config python3 gettext itstool file \
             libasound2-dev libarchive-dev libaubio-dev libboost-dev libcairomm-1.0-dev \
             libcurl4-openssl-dev libdbus-1-dev libfftw3-dev libflac-dev libfontconfig1-dev \
             libglibmm-2.4-dev libjack-jackd2-dev libjpeg-dev libpng-dev liblilv-dev liblo-dev \
