@@ -827,7 +827,8 @@ NoteEditorWindow::draw (cairo_t* cr, int w, int h)
 		if (n.pitch_edited ()) {
 			const double yo = y_of (n.pitch);
 			set_rgb (cr, 0xffffff, 0.25);
-			cairo_set_dash (cr, (double[]) { 3, 3 }, 2, 0);
+			static const double dash[] = { 3, 3 };
+			cairo_set_dash (cr, dash, 2, 0);
 			cairo_move_to (cr, xs, yo);
 			cairo_line_to (cr, xe, yo);
 			cairo_stroke (cr);
