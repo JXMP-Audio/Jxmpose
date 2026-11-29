@@ -143,13 +143,15 @@ jobs:
 
       - name: Configure
         env:
-          # waf would pick Visual Studio on a Windows runner; Ardour's mingw build is GCC
-          CC: gcc
-          CXX: g++
           CFLAGS: -mstackrealign
           CXXFLAGS: -mstackrealign
-        run: python3 ./waf configure --dist-target=mingw --keepflags --optimize --cxx17 --no-lrdf
-             --with-backends=portaudio,dummy --also-include=$MINGW_PREFIX/include --prefix=/ --libdir=/lib
+        run: |
+          # waf would pick Visual Studio on a Windows runner and takes CC as a file path: MSYS2's GCC, in full
+          export CC="$(cygpath -m "$(command -v gcc)")" CXX="$(cygpath -m "$(command -v g++)")"
+          echo "CC=$CC CXX=$CXX"
+          python3 ./waf configure --dist-target=mingw --keepflags --optimize --cxx17 --no-lrdf \
+            --with-backends=portaudio,dummy --also-include=$MINGW_PREFIX/include --prefix=/ --libdir=/lib \
+            || { tail -60 build/config.log; exit 1; }
 
       - name: Build
         run: python3 ./waf -j"$(nproc)"
