@@ -250,7 +250,7 @@ CONFIG_VARIABLE (bool, use_lxvst, "use-lxvst", true)
 CONFIG_VARIABLE (bool, use_macvst, "use-macvst", true)
 CONFIG_VARIABLE (bool, use_audio_units, "use-audio-units", true)
 CONFIG_VARIABLE (bool, use_vst3, "use-vst3", true)
-CONFIG_VARIABLE (bool, discover_plugins_on_start, "discover-plugins-on-start", false)
+CONFIG_VARIABLE (bool, discover_plugins_on_start, "discover-plugins-on-start", true) /* JXMPOSE: new plugins are scanned at start, so they show up without a trip to the Plugin Manager */
 CONFIG_VARIABLE (bool, verbose_plugin_scan, "verbose-plugin-scan", false)
 CONFIG_VARIABLE (bool, conceal_lv1_if_lv2_exists, "conceal-lv1-if-lv2-exists", true)
 CONFIG_VARIABLE (bool, conceal_vst2_if_vst3_exists, "conceal-vst2-if-vst3-exists", true)

@@ -11,6 +11,7 @@
 | **Notes keep sounding** | `Ctrl+`` ` (MIDI panic) |
 | **I deleted something** | `Ctrl+Z` |
 | **JXMPOSE crashed** | start it again and open the session: it offers to recover the unsaved work (*Crash Recovery*) |
+| **A plugin is missing** (e.g. PatchCore) | *Window › Plugin Manager › Discover New/Updated*; see [Your other plugins](mixing.md#your-other-plugins-vst3-lv2) |
 | **Edit Notes finds no notes** | it works on one voice at a time (vocal, solo instrument), not on chords or full mixes; check the region is not silent |
 
 ## Known issues

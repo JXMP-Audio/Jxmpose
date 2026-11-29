@@ -24,6 +24,20 @@ whole mixer settings).
   `Ctrl`+middle-click learns a MIDI controller. *Edit with generic
   controls* in the right-click menu shows plain sliders.
 
+### Your other plugins (VST3, LV2)
+
+JXMPOSE looks for plugins in the usual places: VST3 in `~/.vst3`,
+`/usr/lib/vst3` and `/usr/local/lib/vst3`, LV2 in `~/.lv2` and `/usr/lib/lv2`.
+New or updated plugins are scanned when JXMPOSE starts (a short window shows
+the progress), so a plugin you install with JXMP Center, for example
+PatchCore or JX808, is there the next time you start JXMPOSE.
+
+- Started JXMPOSE before installing the plugin? *Window › Plugin Manager ›
+  Discover New/Updated* finds it without a restart.
+- Plugins somewhere else: add the folder in *Preferences › Plugins*.
+- A plugin that crashed or hung during the scan is skipped and marked in the
+  Plugin Manager; fix it there and scan again.
+
 ## Channel strip: Gate, EQ, Comp
 
 Every track has **Gate**, **EQ** and **Comp** buttons in the Inspector (and in

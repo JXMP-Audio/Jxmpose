@@ -1072,7 +1072,8 @@ def configure(conf):
     if Options.options.lv2dir:
         conf.env['LV2DIR'] = Options.options.lv2dir
     else:
-        conf.env['LV2DIR'] = os.path.join(conf.env['LIBDIR'], 'ardour' + conf.env['MAJOR'], 'LV2')
+        # next to the program's other shared objects ($LIBDIR/<program>N), where lv2_bundled_search_path() looks
+        conf.env['LV2DIR'] = os.path.join(conf.env['LIBDIR'], (conf.env['PROGRAM_NAME'] or 'ardour').lower() + conf.env['MAJOR'], 'LV2')
 
     conf.env['LV2DIR'] = os.path.normpath(conf.env['LV2DIR'])
 
