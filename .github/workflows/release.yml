@@ -185,12 +185,14 @@ jobs:
           path: Jxmpose-*.zip
 
       - name: Smoke test
-        # a GUI program: its output only shows when redirected. Missing DLLs are listed first.
+        # a GUI program: Windows does not pass its --version text to a redirect, so the test is that every DLL
+        # loads (system API sets left out) and that the program starts and ends with exit code 0
         run: |
-          ntldd -R out/Jxmpose/bin/JXMPOSE.exe | grep -i 'not found' || echo "all DLLs found"
-          cmd //c "out\\Jxmpose\\bin\\JXMPOSE.exe --version > version.txt 2>&1" && echo "exit code 0" || echo "exit code $?"
-          cat version.txt
-          grep -q JXMPOSE version.txt
+          missing=$(ntldd -R out/Jxmpose/bin/JXMPOSE.exe | grep -i 'not found' | grep -viE '^\s*(api-ms-|ext-ms-)' \
+            | grep -viE '(wpaxholder|AzureAttest|wtdccm|WTDSENSOR|HvsiFileTrust|PdmUtilities)' || true)
+          [ -z "$missing" ] || { echo "missing DLLs:"; echo "$missing"; exit 1; }
+          echo "all DLLs found"
+          powershell -NoProfile -Command '$p = Start-Process -FilePath "out\Jxmpose\bin\JXMPOSE.exe" -ArgumentList "--version" -Wait -PassThru; Write-Host "exit code" $p.ExitCode; exit $p.ExitCode'
 
   release:
     needs: [linux, windows]
@@ -215,5 +217,10 @@ jobs:
           Linux: a distribution from 2024 or newer (glibc 2.39+). Windows: 10 or 11, 64-bit; unpack the zip
           and start bin\\JXMPOSE.exe (JXMP Center does this for you).
           EOF
-          gh release create "v$VERSION" out/*/* -R "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --title "JXMPOSE $VERSION" --notes-file notes.md
+          # a release of this version already there (e.g. one platform built later): add or replace the files
+          if gh release view "v$VERSION" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "v$VERSION" out/*/* -R "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "v$VERSION" out/*/* -R "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --title "JXMPOSE $VERSION" --notes-file notes.md
+          fi
