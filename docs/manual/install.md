@@ -2,8 +2,8 @@
 
 ## What you need
 
-- **Linux**, 64-bit (x86_64), a distribution from 2022 or newer (Ubuntu 22.04,
-  Fedora 36, Debian 12, Arch …).
+- **Linux**, 64-bit (x86_64), a distribution from 2024 or newer (Ubuntu 24.04,
+  Fedora 40, Debian 13, Arch, openSUSE Tumbleweed …; glibc 2.39 or newer).
 - An audio interface or the computer's sound card. JXMPOSE plays through
   **PipeWire** (most current distributions) or **ALSA** directly; JACK works
   too.

@@ -1,0 +1,124 @@
+# Builds JXMPOSE for Linux as an AppImage and publishes it as a GitHub release.
+# Started by hand: Actions › release › Run workflow, with the version (e.g. 0.1.0).
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version (x.y.z)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    # Ubuntu 24.04: rubberband 3 (Edit Notes); the AppImage runs on glibc 2.39 and newer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # The version comes from `git describe`, which needs the Ardour release tag JXMPOSE is based on
+      - name: Ardour tags
+        run: git fetch --no-tags https://github.com/Ardour/ardour.git 'refs/tags/9.*:refs/tags/9.*' && git describe HEAD
+
+      - name: Build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config python3 gettext file \
+            libasound2-dev libarchive-dev libaubio-dev libboost-dev libcairomm-1.0-dev \
+            libcurl4-openssl-dev libdbus-1-dev libfftw3-dev libflac-dev libfontconfig1-dev \
+            libglibmm-2.4-dev libjack-jackd2-dev libjpeg-dev libpng-dev liblilv-dev liblo-dev \
+            liblrdf0-dev lv2-dev libogg-dev libpangomm-1.4-dev libpulse-dev libreadline-dev \
+            librubberband-dev libsamplerate0-dev libserd-dev libsord-dev libsratom-dev \
+            libsigc++-2.0-dev libsndfile1-dev libtag1-dev libudev-dev libusb-1.0-0-dev \
+            vamp-plugin-sdk libwebsockets-dev libx11-dev libxext-dev libxi-dev \
+            libxinerama-dev libxrandr-dev libxml2-dev
+
+      - name: Configure
+        # libjack is loaded at run time (weak): the system's JACK or PipeWire-JACK, never a bundled copy
+        run: ./waf configure --optimize --cxx17 --prefix=/usr --configdir=/etc --freedesktop
+             --with-backends=jack,alsa,pulseaudio,dummy --libjack=weak
+
+      - name: Build
+        run: ./waf -j"$(nproc)"
+
+      - name: Install into the AppDir
+        run: ./waf install --destdir="$PWD/AppDir"
+
+      - name: AppImage
+        env:
+          VERSION: ${{ inputs.version }}
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          set -e
+          lib=$(ls -d AppDir/usr/lib/jxmpose*)
+          exe=$(ls "$lib"/ardour-* | head -1)
+          desktop=$(ls AppDir/usr/share/applications/*.desktop | head -1)
+          icon=$(ls AppDir/usr/share/icons/hicolor/256x256/apps/*.png | head -1)
+          echo "lib=$lib exe=$exe desktop=$desktop icon=$icon"
+
+          # AppRun: the same environment as the installed launcher (gtk2_ardour/ardour.sh.in), relative to
+          # wherever the AppImage is mounted
+          cat > AppRun <<EOF
+          #!/bin/sh
+          HERE="\$(dirname "\$(readlink -f "\$0")")"
+          LIB="\$HERE/usr/lib/$(basename "$lib")"
+          export ARDOUR_DATA_PATH="\$HERE/usr/share/$(basename "$lib")"
+          export ARDOUR_CONFIG_PATH="\$HERE/etc/$(basename "$lib")"
+          export ARDOUR_DLL_PATH="\$LIB"
+          export GTK_PATH="\$ARDOUR_CONFIG_PATH:\$LIB\${GTK_PATH:+:\$GTK_PATH}"
+          export LD_LIBRARY_PATH="\$LIB:\$HERE/usr/lib\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"
+          export VAMP_PATH="\$LIB/vamp\${VAMP_PATH:+:\$VAMP_PATH}"
+          export UBUNTU_MENUPROXY=""
+          export ARDOUR_SELF="\${APPIMAGE:-\$0}"
+          exec "\$LIB/$(basename "$exe")" "\$@"
+          EOF
+          chmod +x AppRun
+
+          curl -fsSLo linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          chmod +x linuxdeploy
+          # every ELF file in the program folder (engine, backends, surfaces, plugins) gets its libraries
+          deps=$(find "$lib" -type f \( -name '*.so*' -o -name 'ardour-*' -o -name 'luasession*' \) -exec sh -c 'file -b "$1" | grep -q ELF' _ {} \; -print | sed 's/^/--deploy-deps-only=/')
+          LD_LIBRARY_PATH="$lib" ./linuxdeploy --appdir AppDir --custom-apprun AppRun \
+            --desktop-file "$desktop" --icon-file "$icon" $deps --output appimage
+          mv JXMPOSE*.AppImage "Jxmpose-$VERSION-x86_64.AppImage" 2>/dev/null || mv ./*.AppImage "Jxmpose-$VERSION-x86_64.AppImage"
+          ls -la ./*.AppImage
+
+      - name: Smoke test
+        # starts without a display or sound card far enough to print its version
+        run: ./Jxmpose-${{ inputs.version }}-x86_64.AppImage --appimage-extract-and-run --version || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-x86_64
+          path: Jxmpose-*.AppImage
+
+  release:
+    needs: linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          cat > notes.md <<EOF
+          JXMPOSE $VERSION for Linux (x86_64).
+
+          **Install** with [JXMP Center](https://github.com/JXMP-Audio/JXMP-Center/releases/latest), or download
+          the AppImage, make it executable and start it. See the
+          [manual](https://github.com/JXMP-Audio/Jxmpose/blob/master/docs/manual/README.md).
+
+          Needs a Linux distribution from 2024 or newer (glibc 2.39+). A Windows version is planned.
+          EOF
+          gh release create "v$VERSION" out/*/*.AppImage -R "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "JXMPOSE $VERSION" --notes-file notes.md
