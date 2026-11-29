@@ -1047,6 +1047,10 @@ def build(bld):
     bld.install_files(os.path.join (bld.env['DATADIR'], 'fonts'), bld.path.ant_glob('fonts/*.ttf'))
     bld.install_files(os.path.join (bld.env['DATADIR'], 'fonts'), bld.path.ant_glob('fonts/*.otf'))
     bld.install_files(os.path.join (bld.env['DATADIR'], 'fonts'), bld.path.ant_glob('fonts/OFL-*.txt'))
+    if bld.env['build_target'] == 'mingw' or bld.env['build_target'] == 'msvc':
+        # Windows (GDI) groups fonts by their legacy family name: Barlow Medium / SemiBold renamed to
+        # "Barlow" Regular / Bold, so "Barlow" and "Barlow bold" find the same faces as on Linux
+        bld.install_files(os.path.join (bld.env['DATADIR'], 'fonts'), bld.path.ant_glob('fonts/windows/*.ttf'))
 
     # Application/Product specific resources (icon, splash)
     pgmname = bld.env['PROGRAM_NAME']

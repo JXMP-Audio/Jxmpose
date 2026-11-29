@@ -497,8 +497,8 @@ void load_custom_fonts()
 	/* optional UI fonts (JXMP look) and the music notation font (SMuFL)
 	 * of the score editor; silently skipped when not installed */
 	static const char* const optional_fonts[] = {
-		"Barlow-Medium.ttf",
-		"Barlow-SemiBold.ttf",
+		"Barlow-GDI-Regular.ttf", /* Barlow Medium / SemiBold under the GDI family "Barlow" */
+		"Barlow-GDI-Bold.ttf",
 		"Barlow-BoldItalic.ttf",
 		"Leland.otf",
 	};
