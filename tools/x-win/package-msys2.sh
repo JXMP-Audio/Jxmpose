@@ -1,5 +1,5 @@
 #!/bin/bash
-# Packages a JXMPOSE build made natively in MSYS2 (MINGW64) into a folder and a zip:
+# Packages a JXMPOSE build made natively in MSYS2 (UCRT64) into a folder and a zip:
 #   <dest>/bin                   JXMPOSE.exe, the scanners, every DLL it needs
 #   <dest>/lib/<program>N/...    backends, surfaces, panners, LV2, vamp, suil
 #   <dest>/share/<program>N/...  data and configuration (Windows looks for both under share)
@@ -8,7 +8,7 @@
 set -e
 cd "$(dirname "$0")/../.."
 DEST=${1:?destination folder}
-PREFIX=${MINGW_PREFIX:-/mingw64}
+PREFIX=${MINGW_PREFIX:-/ucrt64}
 
 val() { grep -E "^$1 = " build/c4che/_cache.py | sed -E "s/^$1 = '(.*)'/\1/"; }
 NAME=$(val PROGRAM_NAME)
