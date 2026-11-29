@@ -143,6 +143,9 @@ jobs:
 
       - name: Configure
         env:
+          # waf would pick Visual Studio on a Windows runner; Ardour's mingw build is GCC
+          CC: gcc
+          CXX: g++
           CFLAGS: -mstackrealign
           CXXFLAGS: -mstackrealign
         run: python3 ./waf configure --dist-target=mingw --keepflags --optimize --cxx17 --no-lrdf
