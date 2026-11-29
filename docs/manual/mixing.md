@@ -26,8 +26,9 @@ whole mixer settings).
 
 ### Your other plugins (VST3, LV2)
 
-JXMPOSE looks for plugins in the usual places: VST3 in `~/.vst3`,
-`/usr/lib/vst3` and `/usr/local/lib/vst3`, LV2 in `~/.lv2` and `/usr/lib/lv2`.
+JXMPOSE looks for plugins in the usual places: on Linux VST3 in `~/.vst3`,
+`/usr/lib/vst3` and `/usr/local/lib/vst3`, LV2 in `~/.lv2` and `/usr/lib/lv2`;
+on Windows VST3 in `C:\Program Files\Common Files\VST3`.
 New or updated plugins are scanned when JXMPOSE starts (a short window shows
 the progress), so a plugin you install with JXMP Center, for example
 PatchCore or JX808, is there the next time you start JXMPOSE.

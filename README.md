@@ -1,6 +1,6 @@
 # JXMPOSE
 
-JXMPOSE is a free digital audio workstation (DAW) for Linux: you record,
+JXMPOSE is a free digital audio workstation (DAW) for Linux and Windows: you record,
 edit and mix music in it, with audio (vocals, guitars, drums …) and MIDI
 (virtual instruments). It is built on the [Ardour](https://ardour.org/)
 engine and has its own interface and tools: a flat dark "studio" look, a
@@ -15,10 +15,10 @@ Ardour project.
 
 - **[JXMP Center](https://github.com/JXMP-Audio/JXMP-Center/releases/latest)**
   installs and updates JXMPOSE (and the other JXMP Audio products), or
-- the AppImage from the [releases](https://github.com/JXMP-Audio/Jxmpose/releases/latest):
-  make it executable and start it.
+- from the [releases](https://github.com/JXMP-Audio/Jxmpose/releases/latest): on Linux the AppImage
+  (make it executable and start it), on Windows the zip (extract it and start `bin\JXMPOSE.exe`).
 
-Linux x86_64 only for now; see [Installing](docs/manual/install.md).
+Linux x86_64 (glibc 2.39+) and Windows 10 / 11 64-bit; see [Installing](docs/manual/install.md).
 
 ## Manual
 

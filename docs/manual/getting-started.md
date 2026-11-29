@@ -7,7 +7,7 @@ When JXMPOSE starts it shows the **Audio/MIDI Setup** window (later:
 
 | Setting | What to choose |
 |---|---|
-| **Audio System** | **JACK/PipeWire** on a desktop with PipeWire (most current Linux distributions): JXMPOSE then plays together with your browser and other apps. **ALSA** talks to the interface directly and alone (lowest latency, other apps are silent meanwhile). |
+| **Audio System** | **Linux:** **JACK/PipeWire** on a desktop with PipeWire (most current distributions): JXMPOSE then plays together with your browser and other apps. **ALSA** talks to the interface directly and alone (lowest latency, other apps are silent meanwhile). **Windows:** **PortAudio**, then under **Driver** choose **ASIO** (your interface's own driver, lowest latency; the *Control Panel* button opens its settings) or **Windows WASAPI** for the built-in sound card. MME and DirectSound work too but with more delay. |
 | **Device** | your audio interface (e.g. *Scarlett 18i20*) |
 | **Sample rate** | 48 kHz is a good default |
 | **Buffer size** | 256 to start with; smaller = less delay when you play live, but more load on the computer. If you hear clicks and dropouts, make it bigger. |
