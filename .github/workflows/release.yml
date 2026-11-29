@@ -1,5 +1,6 @@
-# Builds JXMPOSE for Linux as an AppImage and publishes it as a GitHub release.
-# Started by hand: Actions › release › Run workflow, with the version (e.g. 0.1.0).
+# Builds JXMPOSE for Linux (AppImage) and Windows (zip, built natively in MSYS2) and publishes a GitHub release.
+# Started by hand: Actions › release › Run workflow, with the version (e.g. 0.1.0). "publish: false" only builds
+# (the files stay as workflow artifacts).
 name: release
 
 on:
@@ -8,12 +9,22 @@ on:
       version:
         description: "Version (x.y.z)"
         required: true
+      platforms:
+        description: "Platforms"
+        type: choice
+        options: [all, linux, windows]
+        default: all
+      publish:
+        description: "Publish a GitHub release"
+        type: boolean
+        default: true
 
 permissions:
   contents: write
 
 jobs:
   linux:
+    if: inputs.platforms != 'windows'
     # Ubuntu 24.04: rubberband 3 (Edit Notes); the AppImage runs on glibc 2.39 and newer
     runs-on: ubuntu-24.04
     timeout-minutes: 180
@@ -99,8 +110,70 @@ jobs:
           name: linux-x86_64
           path: Jxmpose-*.AppImage
 
+  windows:
+    if: inputs.platforms != 'linux'
+    runs-on: windows-latest
+    timeout-minutes: 300
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - run: git config --global core.autocrlf false
+        shell: pwsh
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: git zip
+          # Ardour 9 brings its own GTK (ytk); the rest comes from MSYS2
+          pacboy: >-
+            toolchain:p pkgconf:p python:p ntldd:p drmingw:p
+            glib2:p glibmm:p cairomm:p pangomm:p libsigc++:p boost:p
+            fftw:p libsndfile:p libsamplerate:p rubberband:p aubio:p vamp-plugin-sdk:p
+            lilv:p serd:p sord:p sratom:p lv2:p fluidsynth:p
+            taglib:p curl:p libarchive:p libusb:p liblo:p libwebsockets:p libxml2:p
+            libogg:p libpng:p fontconfig:p portaudio:p
+
+      - name: Ardour tags
+        run: git fetch --no-tags https://github.com/Ardour/ardour.git 'refs/tags/9.*:refs/tags/9.*' && git describe HEAD
+
+      - name: Configure
+        env:
+          CFLAGS: -mstackrealign
+          CXXFLAGS: -mstackrealign
+        run: python3 ./waf configure --dist-target=mingw --keepflags --optimize --cxx17 --no-lrdf
+             --with-backends=portaudio,dummy --also-include=$MINGW_PREFIX/include --prefix=/ --libdir=/lib
+
+      - name: Build
+        run: python3 ./waf -j"$(nproc)"
+
+      - name: Package
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          tools/x-win/package-msys2.sh "out/Jxmpose"
+          (cd out && zip -qr9 "../Jxmpose-$VERSION-windows-x64.zip" Jxmpose)
+          ls -la Jxmpose-*.zip
+
+      - name: Smoke test
+        # a GUI program: its output only shows when redirected
+        run: |
+          cmd //c "out\Jxmpose\bin\JXMPOSE.exe --version > version.txt 2>&1" || true
+          cat version.txt
+          grep -q JXMPOSE version.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: Jxmpose-*.zip
+
   release:
-    needs: linux
+    needs: [linux, windows]
+    if: always() && inputs.publish && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -112,13 +185,14 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: |
           cat > notes.md <<EOF
-          JXMPOSE $VERSION for Linux (x86_64).
+          JXMPOSE $VERSION for Linux (x86_64) and Windows (64-bit).
 
           **Install** with [JXMP Center](https://github.com/JXMP-Audio/JXMP-Center/releases/latest), or download
           the AppImage, make it executable and start it. See the
           [manual](https://github.com/JXMP-Audio/Jxmpose/blob/master/docs/manual/README.md).
 
-          Needs a Linux distribution from 2024 or newer (glibc 2.39+). A Windows version is planned.
+          Linux: a distribution from 2024 or newer (glibc 2.39+). Windows: 10 or 11, 64-bit; unpack the zip
+          and start bin\\JXMPOSE.exe (JXMP Center does this for you).
           EOF
-          gh release create "v$VERSION" out/*/*.AppImage -R "$GITHUB_REPOSITORY" \
+          gh release create "v$VERSION" out/*/* -R "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --title "JXMPOSE $VERSION" --notes-file notes.md
