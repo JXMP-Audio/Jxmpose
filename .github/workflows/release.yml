@@ -169,7 +169,7 @@ jobs:
             || { tail -60 build/config.log; exit 1; }
 
       - name: Build
-        run: python3 ./waf -j"$(nproc)"
+        run: python3 ./waf -k -j"$(nproc)"   # -k: every error of a run at once
 
       - name: Package
         env:

@@ -612,11 +612,11 @@ NoteEditorWindow::transition_handles () const
 		order[i] = i;
 	}
 	std::sort (order.begin (), order.end (), [this] (size_t a, size_t b) { return _notes[a].ostart < _notes[b].ostart; });
-	const samplecnt_t near = _an.sr * 3 / 10; /* as NoteEdit::glides */
+	const samplecnt_t glide_gap = _an.sr * 3 / 10; /* as NoteEdit::glides */
 	for (size_t k = 0; k + 1 < order.size (); ++k) {
 		NoteEdit::Note const& a = _notes[order[k]];
 		NoteEdit::Note const& b = _notes[order[k + 1]];
-		if (b.ostart < a.oend || b.ostart - a.oend >= near) {
+		if (b.ostart < a.oend || b.ostart - a.oend >= glide_gap) {
 			continue;
 		}
 		TransHandle t;

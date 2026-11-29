@@ -854,7 +854,7 @@ smoothstep (double t)
 vector<Glide>
 glides (vector<Note> const& notes, samplecnt_t sr)
 {
-	const samplecnt_t near = sr * 3 / 10; /* closer notes are joined by a glide */
+	const samplecnt_t glide_gap = sr * 3 / 10; /* closer notes are joined by a glide */
 	const samplecnt_t tail = sr * 15 / 100;
 
 	vector<Note const*> v;
@@ -871,8 +871,8 @@ glides (vector<Note> const& notes, samplecnt_t sr)
 		Note const* n    = v[i];
 		Note const* prev = i > 0 ? v[i - 1] : 0;
 		Note const* next = i + 1 < v.size () ? v[i + 1] : 0;
-		const bool  join_prev = prev && n->ostart >= prev->oend && n->ostart - prev->oend < near;
-		const bool  join_next = next && next->ostart >= n->oend && next->ostart - n->oend < near;
+		const bool  join_prev = prev && n->ostart >= prev->oend && n->ostart - prev->oend < glide_gap;
+		const bool  join_next = next && next->ostart >= n->oend && next->ostart - n->oend < glide_gap;
 
 		if (join_next) {
 			if (moved (n) || moved (next) || next->trans_edited ()) {
