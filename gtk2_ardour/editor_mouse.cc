@@ -1973,6 +1973,23 @@ Editor::edit_region (RegionView* rv)
 		return;
 	}
 
+	/* a chord region: its chord editor lives in the bottom pane only, opened when hidden */
+	if (MidiRegionView* mrv = dynamic_cast<MidiRegionView*> (rv)) {
+		if (mrv->is_chord_region ()) {
+			/* through the action, so the bottom pane button shows it too */
+			if (!att_bottom_visible ()) {
+				Glib::RefPtr<Gtk::Action>       act  = bottom_attachment_button.get_related_action ();
+				Glib::RefPtr<Gtk::ToggleAction> tact = Glib::RefPtr<Gtk::ToggleAction>::cast_dynamic (act);
+				if (tact) {
+					tact->set_active (true);
+				} else {
+					show_att_bottom (true);
+				}
+			}
+			return;
+		}
+	}
+
 	switch (UIConfiguration::instance().get_region_edit_disposition()) {
 	case Editing::BottomPaneOnly:
 		maybe_edit_region_in_bottom_pane (*rv);
