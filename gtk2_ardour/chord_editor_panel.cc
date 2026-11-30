@@ -239,11 +239,21 @@ ChordEditorWindow::session_going_away ()
 {
 	/* the panel holds the region of the closing session: the window goes with it */
 	ArdourWindow::session_going_away ();
+	_panel.clear (); /* now, not when the window is deleted: the session is gone by then */
 	hide ();
 	if (_instance == this) {
 		_instance = 0;
 	}
 	delete_when_idle (this);
+}
+
+void
+ChordEditorPanel::clear ()
+{
+	_lane.set_region (std::shared_ptr<MidiRegion> ());
+	_pads.set_track (std::shared_ptr<MidiTrack> ());
+	_region.reset ();
+	_track.reset ();
 }
 
 void

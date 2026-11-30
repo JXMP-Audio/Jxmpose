@@ -47,6 +47,8 @@ public:
 	void set_session (ARDOUR::Session*);
 	void set_region (std::shared_ptr<ARDOUR::MidiTrack>, std::shared_ptr<ARDOUR::MidiRegion>);
 	std::shared_ptr<ARDOUR::MidiRegion> region () const { return _region; }
+	/** let go of the track and the region (the session closes) */
+	void clear ();
 
 	/** Delete, arrows, copy / paste of chords, undo / redo; true if used */
 	bool handle_key (GdkEventKey*);
