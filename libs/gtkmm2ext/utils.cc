@@ -208,7 +208,9 @@ Gtkmm2ext::pixbuf_from_string(const string& name, const Pango::FontDescription& 
 	cairo_text_extents_t te;
 
 	cairo_set_source_rgba (cr, fg.get_red_p(), fg.get_green_p(), fg.get_blue_p(), 1.0);
-	cairo_select_font_face (cr, font.get_family().c_str(),
+	/* cairo's toy font API takes one family, not a Pango family list */
+	std::string const family = font.get_family ().substr (0, font.get_family ().find (','));
+	cairo_select_font_face (cr, family.c_str(),
 				CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
 	cairo_set_font_size (cr,  font.get_size() / Pango::SCALE);
 	cairo_text_extents (cr, name.c_str(), &te);

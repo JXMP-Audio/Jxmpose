@@ -903,7 +903,15 @@ def build(bld):
     obj.install_path = bld.env['CONFDIR']
     set_subst_dict(obj, font_subst_dict)
 
-    font_subst_dict['FONTFAMILY'] = 'ArdourSans'
+    # Pango on Windows falls back to other fonts only for its own aliases
+    # ("Sans", "Segoe UI"), not for a bundled family: list fonts that have the
+    # symbols (arrows, check marks, sharps, dots) the bundled family lacks.
+    if bld.env['build_target'] == 'mingw' or bld.env['build_target'] == 'msvc':
+        symbol_fallback = ',Segoe UI,Segoe UI Symbol,Segoe UI Emoji,Arial Unicode MS'
+    else:
+        symbol_fallback = ''
+
+    font_subst_dict['FONTFAMILY'] = 'ArdourSans' + symbol_fallback
 
     obj              = bld(features = 'subst')
     obj.source       = [ 'clearlooks.rc.in' ]
@@ -912,7 +920,7 @@ def build(bld):
     set_subst_dict(obj, font_subst_dict)
 
     # JXMP look: Barlow (bundled in fonts/, SIL OFL)
-    font_subst_dict['FONTFAMILY'] = 'Barlow'
+    font_subst_dict['FONTFAMILY'] = 'Barlow' + symbol_fallback
 
     obj              = bld(features = 'subst')
     obj.source       = [ 'clearlooks.rc.in' ]

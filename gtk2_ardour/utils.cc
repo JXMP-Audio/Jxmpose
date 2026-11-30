@@ -283,6 +283,18 @@ ARDOUR_UI_UTILS::sanitized_font (std::string const& name)
 		fd.set_family (UIConfiguration::instance ().get_ui_font_family ());
 	}
 
+#ifdef PLATFORM_WINDOWS
+	/* Pango's Windows backend falls back to other fonts only for its own
+	 * aliases ("Sans", "Segoe UI", ...), never for a bundled family like
+	 * "Barlow". Symbols that Barlow lacks (the section arrows, check marks,
+	 * sharps and flats, dots) were drawn as empty hex boxes. A family list
+	 * lets Pango take each missing glyph from the next font that has it. */
+	std::string const family = fd.get_family ();
+	if (!family.empty () && family.find (',') == std::string::npos) {
+		fd.set_family (family + X_(",Segoe UI,Segoe UI Symbol,Segoe UI Emoji,Arial Unicode MS"));
+	}
+#endif
+
 	return fd;
 }
 
