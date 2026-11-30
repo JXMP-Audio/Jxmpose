@@ -188,35 +188,55 @@ key_chords (int root, int scale)
 int
 fit (Chord const& last, Chord const& next)
 {
-	/* the place on the circle: the major key the chord belongs to as I, vi (minor) or vii (diminished) */
-	auto place = [] (Chord const& c, int& ring) {
-		int key;
-		if (c.type == 1) {
-			ring = 1;
-			key  = c.root + 3;
-		} else if (c.type == 2) {
-			ring = 2;
-			key  = c.root + 1;
-		} else {
-			ring = 0;
-			key  = c.root;
-		}
-		return ((key % 12) * 7) % 12;
-	};
-	int       ra, rb;
-	const int ia = place (last, ra);
-	const int ib = place (next, rb);
-	if (ra == rb && last.root == next.root) {
+	/* how chords are joined in practice: the root moving a fourth or a fifth is the strongest step
+	 * (V-I, ii-V, I-IV), chords sharing two notes (the relatives: C-Am, C-Em) or a whole step (IV-V) follow
+	 * well, one shared note is possible, none is far */
+	if (last.root == next.root && last.type == next.type) {
 		return -1;
 	}
-	const int d  = ((ib - ia) % 12 + 18) % 12 - 6; /* -6 .. 5, < 0: anticlockwise (down a fifth) */
-	const int ad = std::abs (d);
-	/* a dominant seventh wants to go down a fifth, not further up */
+	auto triad = [] (Chord const& c) {
+		std::set<int> s;
+		ChordType const& t = types[std::max (0, std::min (n_types - 1, c.type))];
+		for (int k = 0; k < t.n; ++k) {
+			s.insert ((c.root + t.iv[k]) % 12);
+		}
+		return s;
+	};
+	std::set<int> const a = triad (last), b = triad (next);
+	int common = 0;
+	for (int n : a) {
+		common += b.count (n);
+	}
+	const int i = ((next.root - last.root) % 12 + 12) % 12; /* the root up by i semitones */
+
+	/* a dominant seventh resolves down a fifth; to vi it is the deceptive cadence */
 	const bool dominant = last.type == 0 && (last.tension == 2 || last.tension == 5 || (last.tension >= 8 && last.tension <= 13));
-	if (dominant && d == 1) {
+	if (dominant) {
+		if (i == 5) {
+			return 3;
+		}
+		if (i == 2 && next.type == 1) {
+			return 2;
+		}
+		return common > 0 ? 1 : 0;
+	}
+	/* a diminished chord leads up a half step (B dim - C) */
+	if (last.type == 2) {
+		if (i == 1) {
+			return 3;
+		}
+		return common >= 2 ? 2 : (common > 0 ? 1 : 0);
+	}
+	if (i == 5 || i == 7) {
+		return 3;
+	}
+	if (i == 0) {
+		return 1; /* the same root, another quality (C - Cm) */
+	}
+	if (common >= 2 || i == 2 || i == 10) {
 		return 2;
 	}
-	return ad <= 1 ? 3 : (ad == 2 ? 2 : (ad == 3 ? 1 : 0));
+	return common > 0 ? 1 : 0;
 }
 
 bool

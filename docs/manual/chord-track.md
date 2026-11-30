@@ -37,8 +37,10 @@ degree.
 3. **Write it:** double-click the pad (it goes after the last chord), drag it
    into the chord row, or click *Insert at Playhead*.
 4. **The coloured bar** at the bottom of a pad shows how well it follows the
-   chord you heard last, by the circle of fifths: **green** best, **yellow**
-   good, **orange** possible.
+   chord you heard last: **green** best (the root moves a fourth or a fifth:
+   C → F, C → G, Dm → G), **yellow** good (two shared notes, C → Am, or a whole
+   step, F → G), **orange** possible (one shared note). A seventh chord such as
+   G7 wants to go to C; a diminished chord a half step up (B° → C).
 
 *Edit this chord* opens the second tab for the selected pad.
 

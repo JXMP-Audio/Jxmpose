@@ -205,16 +205,33 @@ static void
 test_fit ()
 {
 	const Chord C = chord (0, 0), G = chord (7, 0), F = chord (5, 0), Am = chord (9, 1), D = chord (2, 0), Fs = chord (6, 0);
+	const Chord Dm = chord (2, 1), Em = chord (4, 1), Bdim = chord (11, 2), E = chord (4, 0), Db = chord (1, 0);
 	CHECK (fit (C, C) == -1);
-	CHECK (fit (C, G) == 3);  /* one step on the circle */
-	CHECK (fit (C, F) == 3);
-	CHECK (fit (C, Am) == 3); /* the relative minor */
-	CHECK (fit (C, D) == 2);  /* two steps */
-	CHECK (fit (C, Fs) == 0); /* opposite side */
-	/* G7 wants to resolve down a fifth (to C), not up to D */
+	CHECK (fit (C, G) == 3);  /* the root a fifth up */
+	CHECK (fit (C, F) == 3);  /* a fourth up */
+	CHECK (fit (Dm, G) == 3); /* ii - V */
+	CHECK (fit (Am, Dm) == 3);
+	CHECK (fit (C, Am) == 2); /* two shared notes */
+	CHECK (fit (C, Em) == 2);
+	CHECK (fit (C, Dm) == 2); /* a whole step */
+	CHECK (fit (F, G) == 2);
+	CHECK (fit (C, D) == 2);
+	CHECK (fit (C, E) == 1);  /* one shared note */
+	CHECK (fit (C, chord (0, 1)) == 1); /* C - Cm */
+	CHECK (fit (C, Fs) == 0); /* nothing shared */
+	CHECK (fit (C, Db) == 0);
+	CHECK (fit (Bdim, C) == 3); /* leading tone */
+	/* not everything in the key is green any more */
+	int best = 0;
+	for (Chord const& n : { Dm, Em, F, G, Am, Bdim }) {
+		best += fit (C, n) == 3;
+	}
+	CHECK (best == 2);
+	/* G7 resolves down a fifth (to C), to Am it is the deceptive cadence */
 	const Chord G7 = chord (7, 0, tension_index ("7"));
 	CHECK (fit (G7, C) == 3);
-	CHECK (fit (G7, D) == 2);
+	CHECK (fit (G7, Am) == 2);
+	CHECK (fit (G7, D) == 1);
 	/* symmetric for plain triads */
 	for (int a = 0; a < 12; ++a) {
 		for (int b = 0; b < 12; ++b) {
