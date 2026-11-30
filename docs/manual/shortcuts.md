@@ -41,7 +41,7 @@ are JXMPOSE's own.
 | `8` | punch on / off |
 | `A` | solo the selected tracks |
 | `Ctrl+F` | follow the playhead |
-| `Ctrl+`` ` | MIDI panic (stop all notes) |
+| ``Ctrl+` `` | MIDI panic (stop all notes) |
 
 ## Tools
 

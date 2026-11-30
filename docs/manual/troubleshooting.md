@@ -8,7 +8,7 @@
 | **No metronome** | `Shift+C`; check the click's output in *Window › Audio Connections* (row *Click*) |
 | **A recording is too quiet / distorted** | set the input gain on your audio interface, not in JXMPOSE; the meter should stay below the top |
 | **The MIDI keyboard does nothing** | arm the MIDI track; check *Window › MIDI Connections*; `Alt+I` toggles MIDI input of the selected track |
-| **Notes keep sounding** | `Ctrl+`` ` (MIDI panic) |
+| **Notes keep sounding** | ``Ctrl+` `` (MIDI panic) |
 | **I deleted something** | `Ctrl+Z` |
 | **JXMPOSE crashed** | start it again and open the session: it offers to recover the unsaved work (*Crash Recovery*) |
 | **A plugin is missing** (e.g. PatchCore) | *Window › Plugin Manager › Discover New/Updated*; see [Your other plugins](mixing.md#your-other-plugins-vst3-lv2) |
@@ -20,8 +20,8 @@
 
 - The chord lane is made for chords: on a drum region every hit becomes
   its own narrow block.
-- *Keep Formants* (JX-PIT, JX-HRM, JX-TUN) follows one voice; on chords or full
-  mixes use it off. JX-TUN corrects one voice at a time.
+- *Keep Formants* (JX-PIT, JX-HRM, JX-TUN) follows one voice; turn it off for
+  chords or full mixes. JX-TUN corrects one voice at a time.
 - Without *Keep Formants*, JX-PIT and JX-HRM shift granularly: large shifts
   sound grainy on sustained sounds.
 

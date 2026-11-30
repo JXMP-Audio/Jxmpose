@@ -6,7 +6,7 @@ edit and mix music in it, with audio (vocals, guitars, drums …) and MIDI
 engine and has its own interface and tools: a flat dark "studio" look, a
 track Inspector, a plugin browser, a loudness meter, a MIDI editor with piano
 roll, drum editor, music notation and chord pads, per-note vocal editing and
-ten bundled effect plugins.
+ten bundled plugins.
 
 If you have never used a DAW, read *Getting started*, *The screen* and
 *Words you will meet* first; everything else can be looked up when you need

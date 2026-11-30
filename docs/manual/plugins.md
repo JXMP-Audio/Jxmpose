@@ -9,7 +9,7 @@ track.
 | [**JX-MBC** Multiband Compressor](#jx-mbc-multiband-compressor) | compress lows, low-mids, high-mids and highs separately (mastering, taming a boomy bass) |
 | [**JX-VOC** Vocoder](#jx-voc-vocoder) | the "robot voice": your voice shapes a synth (or noise) |
 | [**JX-PIT** Pitch Shifter](#jx-pit-pitch-shifter) | two shifted copies of the sound (octaves, harmonies, doubling) mixed with the original |
-| [**JX-TUN** Tuner](#jx-tun-tuner) | shows the note and how far off it is; *Correct* mode pulls a voice to the notes of a key (auto-tune) |
+| [**JX-TUN** Tuner](#jx-tun-tuner) | shows the note and how far off it is; *Correct* mode pulls a voice to the notes of a key (automatic pitch correction) |
 | [**JX-DNR** Noise Reduction](#jx-dnr-noise-reduction) | removes steady noise (hiss, hum) |
 | [**JX-FRZ** Spectral Freeze](#jx-frz-spectral-freeze) | freezes the current sound into an endless drone |
 | [**JX-HRM** Harmonizer](#jx-hrm-harmonizer) | play MIDI notes and your voice sings them as extra harmony voices (up to 8) |
@@ -47,7 +47,7 @@ add up flat: with no compression the sound passes unchanged.
 | | **OUTPUT** | overall level after the compressor |
 | BAND 1 … 4 | **THRESHOLD** | level above which the band is compressed |
 | | **RATIO** | how strongly (3 = 3 dB over the threshold come out as 1 dB) |
-| | **ATTACK** / **RELEASE** | how fast compression starts / lets go |
+| | **ATTACK** / **RELEASE** | how fast the compression starts / lets go |
 | | **MAKEUP** | gain to make up for the reduction |
 | | **ON** | the band is compressed (off: it passes unchanged) |
 | | **SOLO** | hear only this band, to set it up |
@@ -97,7 +97,7 @@ a fifth, or a thicker sound from copies a few cents off.
 
 ## JX-TUN Tuner
 
-A tuner, and automatic pitch correction ("auto-tune").
+A tuner, and automatic pitch correction.
 
 | Section | Control | What it does |
 |---|---|---|
@@ -241,8 +241,8 @@ With **FORMANTS** on only the pitch moves and the voice keeps its character.
 
 It is made for a single voice (vocal, solo instrument) and adds 15 ms of
 latency, which JXMPOSE compensates automatically. In JX-PIT and JX-HRM it is
-off by default, in JX-TUN (only in *Correct* mode) on. On chords or full
-mixes turn it off.
+off by default, in JX-TUN (only in *Correct* mode) on. Turn it off for
+chords or full mixes.
 
 ---
 

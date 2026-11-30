@@ -6,7 +6,7 @@ edit and mix music in it, with audio (vocals, guitars, drums …) and MIDI
 engine and has its own interface and tools: a flat dark "studio" look, a
 track Inspector, a plugin browser, a loudness meter, a MIDI editor with piano
 roll, drum editor, music notation and chord pads, per-note vocal editing and
-ten bundled effect plugins.
+ten bundled plugins.
 
 JXMPOSE is a fork of Ardour. It is **not** affiliated with or endorsed by the
 Ardour project.

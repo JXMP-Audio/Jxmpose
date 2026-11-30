@@ -44,7 +44,8 @@ PatchCore or JX808, is there the next time you start JXMPOSE.
 Every track has **Gate**, **EQ** and **Comp** buttons in the Inspector (and in
 the mixer strip). The first click adds the module, later clicks switch it on
 and off; right-click to edit or remove it. The EQ shows its curve
-(double-click it for all bands), the compressor how much it reduces.
+(double-click it for all bands), the compressor shows how much it
+reduces the level.
 
 **Compare EQs:** right-click the EQ curve and choose another track. Both
 spectra are drawn behind the curve, and frequencies where both are loud
@@ -62,7 +63,7 @@ controller to link them.
 The **Meter** tab in the right zone shows the master level (peak) and the
 **loudness** (LUFS: momentary, short-term, integrated, loudness range, true
 peak). Set the target loudness (*Preferences › Metering*, default
-−14 LUFS for streaming). The difference to the target is shown in colour:
+−14 LUFS for streaming). The difference from the target is shown in colour:
 orange too quiet, green on target, red too loud.
 
 ---

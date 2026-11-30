@@ -20,7 +20,7 @@ note. Draw notes with `D`, select and move them with `G`/`E`.
 | Duplicate | `Ctrl+D` |
 | Select next / previous note | `Tab` / `Ctrl+Tab` |
 | Edit velocities / channels in a dialog | `V` / `C` |
-| Stop all stuck notes | `Ctrl+`` ` |
+| Stop all stuck notes | ``Ctrl+` `` |
 
 ## Drum
 
