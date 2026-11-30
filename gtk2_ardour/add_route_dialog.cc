@@ -130,6 +130,18 @@ AddRouteDialog::AddRouteDialog ()
 		     "\n" + _("The track(s) will be added at the location specified by \"Position\"")
 		     );
 
+		builtin_types.emplace_back(_("Chord Tracks"), std::string () +
+		     _("Use these settings to create one or more chord tracks.") + "\n\n" +
+		     _("A chord track holds chords instead of notes: draw a region, click it and build the chords in the chord editor below. "
+		       "It plays them like a MIDI track, into an instrument plugin or out to a MIDI bus or device.") + "\n\n" +
+		     _("You may select:") + "\n" +
+		     "* " + _("The number of tracks to add") + "\n" +
+		     "* " + _("A name for the track(s)") + "\n" +
+		     "* " + _("An instrument plugin (or select \"None\" to drive an external device)") + "\n" +
+		     "* " + _("A group which the track(s) will be assigned to") + "\n" +
+		     "\n" + _("The track(s) will be added at the location specified by \"Position\"")
+		     );
+
 		builtin_types.emplace_back(_("Audio Busses"), std::string () +
 		     _("Use these settings to create one or more audio busses.") + "\n\n" +
 		     _("You may select:") + "\n" +
@@ -537,6 +549,9 @@ AddRouteDialog::instrument_changed ()
 	if (name_edited_by_user) {
 		return;
 	}
+	if (type_wanted () == ChordTrack) {
+		return; /* chord tracks keep their name "Chords" */
+	}
 	std::string n = instrument_combo.selected_instrument_name ();
 	name_template_entry.set_text (n.empty () ? _("MIDI") : n);
 	reset_name_edited ();
@@ -604,6 +619,8 @@ AddRouteDialog::type_wanted()
 		return MidiBus;
 	} else if (str == _("MIDI Tracks")) {
 		return MidiTrack;
+	} else if (str == _("Chord Tracks")) {
+		return ChordTrack;
 	} else if (str == _("Audio Tracks")) {
 		return AudioTrack;
 	} else if (str == _("VCA Masters")) {
@@ -624,6 +641,8 @@ AddRouteDialog::type_wanted_to_localized_string (AddRouteDialog::TypeWanted type
 			return _("MIDI Busses");
 		case MidiTrack:
 			return _("MIDI Tracks");
+		case ChordTrack:
+			return _("Chord Tracks");
 		case AudioTrack:
 			return _("Audio Tracks");
 		case VCAMaster:
@@ -650,6 +669,9 @@ AddRouteDialog::maybe_update_name_template_entry ()
 	case MidiTrack:
 		/* set name of instrument or _("MIDI") */
 		instrument_changed ();
+		break;
+	case ChordTrack:
+		name_template_entry.set_text (_("Chords"));
 		break;
 	case AudioBus:
 	case MidiBus:
@@ -693,6 +715,7 @@ AddRouteDialog::track_type_chosen ()
 		insert_at_combo.set_sensitive (true);
 
 		break;
+	case ChordTrack:
 	case MidiTrack:
 
 		configuration_label.set_sensitive (false);
@@ -896,6 +919,7 @@ AddRouteDialog::channels ()
 		break;
 
 	case MidiBus:
+	case ChordTrack:
 	case MidiTrack:
 		ret.set (DataType::AUDIO, 0);
 		ret.set (DataType::MIDI, 1);

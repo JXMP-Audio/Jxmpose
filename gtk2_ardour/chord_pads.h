@@ -75,6 +75,8 @@ public:
 	static const char* drag_target () { return "application/x-jxmpose-chord-pad"; }
 	/** notes and name of dragged chord data; false if it is not a chord */
 	bool drag_chord (std::string const& data, std::vector<uint8_t>& notes, std::string& name) const;
+	/** the chord of dragged chord data; false if it is not a chord */
+	bool drag_chord (std::string const& data, ChordTheory::Chord&) const;
 
 	static const int n_pads = ChordTheory::n_key_chords; ///< 9 in the lower row, 7 above them (like Cubase)
 

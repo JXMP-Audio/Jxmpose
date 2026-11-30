@@ -32,6 +32,7 @@
 #include "ardour_ui.h"
 #include "gui_object.h"
 #include "midi_editor_panel.h"
+#include "chord_editor_panel.h"
 #include "pianoroll_midi_view.h"
 #include "pianoroll.h"
 #include "ui_config.h"
@@ -110,8 +111,6 @@ MidiEditorPanel::MidiEditorPanel (std::string const& name, bool with_transport, 
 	, key_button (_("Key Editor"))
 	, drum_button (_("Drum Editor"))
 	, score_button (_("Score Editor"))
-	, chord_button (_("Chord Pads"))
-	, chord_lane (chord_pads)
 	, all_drums_button (_("All Drums"))
 	, drum_notation_button (_("Drum Notation"))
 	, input_button (_("Note Input"))
@@ -136,7 +135,6 @@ MidiEditorPanel::MidiEditorPanel (std::string const& name, bool with_transport, 
 		{ &key_button,   KeyEditor,   _("Notes on a piano keyboard grid") },
 		{ &drum_button,  DrumEditor,  _("Drum hits: one row per drum sound, notes as fixed-length hits") },
 		{ &score_button, ScoreEditor, _("Music notation of the region, edited like MuseScore: N starts note input, A-G enter notes; Ctrl+wheel zooms") },
-		{ &chord_button, ChordEditor, _("Chord pads: build chords from root, type, tension and bass; hold a pad to hear it, drag it into the notes to write it") },
 	};
 	for (auto const& m : modes) {
 		m.b->set_name ("tab button");
@@ -293,24 +291,7 @@ MidiEditorPanel::MidiEditorPanel (std::string const& name, bool with_transport, 
 	score_view.signal_focus_out_event ().connect (sigc::mem_fun (*this, &MidiEditorPanel::score_focus_out), false);
 	score_view.signal_key_press_event ().connect (sigc::mem_fun (*this, &MidiEditorPanel::score_key_press), false);
 
-	/* chord pads: dropped onto the notes they write the chord there */
-	chord_pads.InsertRequested.connect (sigc::mem_fun (*this, &MidiEditorPanel::insert_chord_at_playhead));
-	chord_pads.KeyChanged.connect (sigc::mem_fun (*this, &MidiEditorPanel::save_region_key));
-	{
-		std::vector<Gtk::TargetEntry> targets;
-		targets.push_back (Gtk::TargetEntry (ChordPads::drag_target (), Gtk::TARGET_SAME_APP));
-		Gtk::Widget* cv = _pianoroll->get_canvas ();
-		cv->drag_dest_set (targets, Gtk::DEST_DEFAULT_ALL, Gdk::ACTION_COPY);
-		cv->signal_drag_data_received ().connect (sigc::mem_fun (*this, &MidiEditorPanel::chord_dropped));
-	}
-
-	chord_lane_scroller.set_policy (Gtk::POLICY_AUTOMATIC, Gtk::POLICY_NEVER);
-	chord_lane_scroller.add (chord_lane);
-	chord_lane_scroller.set_size_request (-1, ChordLane::lane_h + 16); /* + the scrollbar */
-
 	pack_start (mode_bar, false, false);
-	pack_start (chord_pads, true, true);
-	pack_start (chord_lane_scroller, false, false);
 	pack_start (hpacker, true, true);
 	pack_start (score_placeholder, true, true);
 	show_all ();
@@ -318,10 +299,6 @@ MidiEditorPanel::MidiEditorPanel (std::string const& name, bool with_transport, 
 	score_placeholder.set_no_show_all ();
 	score_placeholder.hide ();
 	hpacker.set_no_show_all ();
-	chord_pads.set_no_show_all ();
-	chord_pads.hide ();
-	chord_lane_scroller.set_no_show_all ();
-	chord_lane_scroller.hide ();
 	all_drums_button.set_no_show_all ();
 	all_drums_button.hide ();
 	drum_notation_button.set_no_show_all ();
@@ -338,20 +315,6 @@ MidiEditorPanel::set_editor_mode (EditorMode m)
 	key_button.set_active (m == KeyEditor);
 	drum_button.set_active (m == DrumEditor);
 	score_button.set_active (m == ScoreEditor);
-	chord_button.set_active (m == ChordEditor);
-	if (m == ChordEditor) {
-		chord_pads.set_channel (std::max (0, _pianoroll->visible_channel ()));
-		chord_pads.show ();
-		chord_lane.set_channel (_pianoroll->visible_channel ());
-		chord_lane.set_history (&_pianoroll->history ());
-		chord_lane.set_region (_region);
-		chord_lane_scroller.show_all ();
-		chord_lane_scroller.show ();
-	} else {
-		chord_pads.hide ();
-		chord_lane_scroller.hide ();
-		chord_lane.set_region (std::shared_ptr<ARDOUR::MidiRegion> ());
-	}
 	if (m == DrumEditor) {
 		all_drums_button.show ();
 	} else {
@@ -381,10 +344,6 @@ MidiEditorPanel::set_editor_mode (EditorMode m)
 	}
 
 	score_placeholder.hide ();
-	if (m == ChordEditor) {
-		hpacker.hide ();
-		return;
-	}
 	hpacker.show ();
 
 	/* the drum editor shows notes as hits (percussive note mode) */
@@ -406,7 +365,6 @@ void
 MidiEditorPanel::set_session (ARDOUR::Session* s)
 {
 	_pianoroll->set_session (s);
-	chord_lane.set_session (s);
 }
 
 void
@@ -415,45 +373,20 @@ MidiEditorPanel::set_show_source (bool yn)
 	_pianoroll->set_show_source (yn);
 }
 
-/* the key set in the Chord Pads belongs to the region: kept in the session's GUI state, it comes back
- * after a restart and when the region is opened again, and the score writes its key signature */
-static std::string
-region_key_id (std::shared_ptr<ARDOUR::MidiRegion> r)
-{
-	return std::string (X_("chord-key ")) + r->id ().to_s ();
-}
-
+/* the key set in the Chord Editor of a region (kept in the session's GUI state) gives the score its key signature */
 void
 MidiEditorPanel::load_region_key ()
 {
-	if (!_region || !ARDOUR_UI::instance () || !ARDOUR_UI::instance ()->gui_object_state) {
+	int root, scale;
+	if (!_region || !ChordEditorPanel::load_key (_region, root, scale)) {
 		score_view.set_key_hint (0);
 		return;
 	}
-	GUIObjectState& gs (*ARDOUR_UI::instance ()->gui_object_state);
-	bool              empty = true;
-	std::string const root  = gs.get_string (region_key_id (_region), X_("root"), &empty);
-	if (empty || root.empty ()) {
-		score_view.set_key_hint (0);
-		return;
+	uint16_t m = 0;
+	for (int i = 0; i < 7; ++i) {
+		m |= 1 << ((root + ChordTheory::scales[scale].st[i]) % 12);
 	}
-	std::string const scale = gs.get_string (region_key_id (_region), X_("scale"));
-	chord_pads.set_key (atoi (root.c_str ()), atoi (scale.c_str ()));
-	score_view.set_key_hint (chord_pads.key_pitch_classes ());
-}
-
-void
-MidiEditorPanel::save_region_key ()
-{
-	if (_region && ARDOUR_UI::instance () && ARDOUR_UI::instance ()->gui_object_state) {
-		GUIObjectState& gs (*ARDOUR_UI::instance ()->gui_object_state);
-		gs.set_property (region_key_id (_region), X_("root"), chord_pads.key_root ());
-		gs.set_property (region_key_id (_region), X_("scale"), chord_pads.key_scale ());
-		if (ARDOUR::Session* sess = ARDOUR_UI::instance ()->the_session ()) {
-			sess->set_dirty ();
-		}
-	}
-	score_view.set_key_hint (_region ? chord_pads.key_pitch_classes () : 0);
+	score_view.set_key_hint (m);
 }
 
 void
@@ -471,16 +404,11 @@ MidiEditorPanel::set_region (std::shared_ptr<MidiTrack> track, std::shared_ptr<M
 	_track  = track;
 	load_region_key ();
 	score_view.set_track (track);
-	chord_pads.set_track (track);
 	if (_mode == ScoreEditor) {
 		score_view.set_region (region);
 	}
-	if (_mode == ChordEditor) {
-		chord_lane.set_region (region);
-	}
-
 	/* follow the track's note mode (drum tracks open in the drum editor) */
-	if (_mode != ScoreEditor && _mode != ChordEditor) {
+	if (_mode != ScoreEditor) {
 		set_editor_mode (_pianoroll->note_mode () == ARDOUR::Percussive ? DrumEditor : KeyEditor);
 	}
 
@@ -494,9 +422,6 @@ MidiEditorPanel::replace_region (std::shared_ptr<MidiTrack> track, std::shared_p
 	load_region_key ();
 	if (_mode == ScoreEditor) {
 		score_view.set_region (region);
-	}
-	if (_mode == ChordEditor) {
-		chord_lane.set_region (region);
 	}
 }
 
@@ -554,26 +479,6 @@ MidiEditorPanel::apply_note_value (bool to_selection)
 bool
 MidiEditorPanel::handle_key (GdkEventKey* ev)
 {
-	/* the chord lane: Delete, arrows, undo / redo of the region edits */
-	if (_mode == ChordEditor) {
-		if (chord_lane.handle_key (ev)) {
-			return true;
-		}
-		if (ev->state & Gtkmm2ext::Keyboard::PrimaryModifier) {
-			if (ev->keyval == GDK_z || ev->keyval == GDK_Z) {
-				if (ev->state & Gtkmm2ext::Keyboard::TertiaryModifier) {
-					_pianoroll->redo ();
-				} else {
-					_pianoroll->undo ();
-				}
-				return true;
-			}
-			if (ev->keyval == GDK_y || ev->keyval == GDK_Y) {
-				_pianoroll->redo ();
-				return true;
-			}
-		}
-	}
 	if (_mode == ScoreEditor) {
 		guint const mods = ev->state & (Gtkmm2ext::Keyboard::PrimaryModifier | Gtkmm2ext::Keyboard::SecondaryModifier);
 		/* note input and note values, as in MuseScore: 3 = 16th ... 7 = whole */
@@ -676,84 +581,3 @@ MidiEditorPanel::score_key_press (GdkEventKey* ev)
 }
 
 
-void
-MidiEditorPanel::insert_chord (int pad, Temporal::Beats start)
-{
-	insert_notes (chord_pads.pitches (pad), chord_pads.name (pad), start);
-}
-
-void
-MidiEditorPanel::insert_notes (std::vector<uint8_t> const& p, std::string const& name, Temporal::Beats start)
-{
-	MidiView* mv = _pianoroll->midi_view ();
-	if (!mv || !mv->midi_region () || p.empty ()) {
-		return;
-	}
-	uint8_t const ch = (uint8_t) std::max (0, std::min (15, _pianoroll->visible_channel ()));
-	mv->clear_note_selection ();
-	mv->start_note_diff_command (string_compose (_("add chord %1"), name));
-	for (uint8_t n : p) {
-		mv->note_diff_add_note (std::shared_ptr<MidiView::NoteType> (new MidiView::NoteType (ch, start, chord_pads.length (), n, 100)), true);
-	}
-	mv->apply_note_diff ();
-}
-
-void
-MidiEditorPanel::insert_chord_at_playhead (int pad)
-{
-	if (_mode == ChordEditor) {
-		/* the piano roll is hidden: the chord lane writes it */
-		chord_lane.insert_at_playhead (chord_pads.pitches (pad), chord_pads.name (pad), chord_pads.length ().to_ticks ());
-		return;
-	}
-	std::shared_ptr<MidiRegion> r = _region;
-	MidiView* mv = _pianoroll->midi_view ();
-	if (mv && mv->midi_region ()) {
-		r = mv->midi_region ();
-	}
-	if (!r) {
-		return;
-	}
-	timepos_t pos (r->session ().audible_sample ());
-	if (pos < r->position () || pos >= r->nt_last ()) {
-		/* outside the region: its start */
-		pos = r->position ();
-	}
-	_pianoroll->snap_to (pos, Temporal::RoundNearest, ARDOUR::SnapToGrid_Scaled);
-	insert_chord (pad, r->absolute_time_to_source_beats (pos));
-}
-
-void
-MidiEditorPanel::chord_dropped (Glib::RefPtr<Gdk::DragContext> const& ctx, int x, int y, Gtk::SelectionData const& data, guint, guint time)
-{
-	MidiView* mv = _pianoroll->midi_view ();
-	if (!mv || !mv->midi_region () || data.get_length () <= 0) {
-		ctx->drag_finish (false, false, time);
-		return;
-	}
-	std::vector<uint8_t> notes;
-	std::string          name;
-	if (!chord_pads.drag_chord (data.get_data_as_string (), notes, name)) {
-		ctx->drag_finish (false, false, time);
-		return;
-	}
-
-	/* the same time a click there would add a note at (NoteCreateDrag) */
-	GdkEventButton ev;
-	memset (&ev, 0, sizeof (ev));
-	ev.type = GDK_BUTTON_PRESS;
-	ev.x    = x;
-	ev.y    = y;
-	timepos_t pos (_pianoroll->window_event_sample ((GdkEvent*) &ev));
-	_pianoroll->snap_to (pos, Temporal::RoundDownMaybe, ARDOUR::SnapToGrid_Scaled);
-
-	std::shared_ptr<MidiRegion> r = mv->midi_region ();
-	Temporal::Beats start;
-	if (!mv->on_timeline ()) {
-		start = r->absolute_time_to_source_beats (timepos_t (r->source_position ().beats () + pos.beats ()));
-	} else {
-		start = r->absolute_time_to_source_beats (pos);
-	}
-	insert_notes (notes, name, start);
-	ctx->drag_finish (true, false, time);
-}

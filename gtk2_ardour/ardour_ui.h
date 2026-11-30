@@ -357,7 +357,7 @@ public:
 
 	void session_add_midi_route (bool, std::shared_ptr<ARDOUR::RouteGroup>, uint32_t, std::string const &, bool,
 	                             ARDOUR::PluginInfoPtr, ARDOUR::Plugin::PresetRecord*,
-	                             ARDOUR::PresentationInfo::order_t order, bool trigger_visibility);
+	                             ARDOUR::PresentationInfo::order_t order, bool trigger_visibility, bool chord_track = false);
 
 	void session_add_foldback_bus (int32_t, uint32_t, std::string const &);
 

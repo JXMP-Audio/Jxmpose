@@ -138,7 +138,11 @@ public:
 	void trim_front_starting ();
 	void trim_front_ending ();
 
+	/** the region is on a chord track: it shows chord blocks instead of notes and acts as a plain region */
+	bool is_chord_region () const;
+
   protected:
+	void region_changed (const PBD::PropertyChange&);
 	void reset_width_dependent_items (double pixel_width);
 	void parameter_changed (std::string const & p);
 	uint32_t get_fill_color() const;
@@ -148,6 +152,8 @@ public:
 	bool post_paste (Temporal::timepos_t const & pos, const ::Selection& selection, PasteContext& ctx);
 
   private:
+	ArdourCanvas::Container* _chord_group; ///< chord blocks (chord tracks only)
+	void redisplay_chords ();
 
 	friend class MidiRubberbandSelectDrag;
 	friend class MidiVerticalSelectDrag;

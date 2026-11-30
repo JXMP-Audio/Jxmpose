@@ -168,8 +168,8 @@ MidiTrack::can_be_record_safe ()
 bool
 MidiTrack::can_be_record_enabled ()
 {
-	if (_step_editing) {
-		return false;
+	if (_step_editing || chord_generator ()) {
+		return false; /* a chord track holds chords, not recorded notes */
 	}
 
 	return Track::can_be_record_enabled ();

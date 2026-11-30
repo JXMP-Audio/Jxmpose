@@ -23,7 +23,9 @@
 #include <ydkmm/cursor.h>
 #include <pango/pangocairo.h>
 
-#include "ardour/midi_model.h"
+#include "pbd/stateful_diff_command.h"
+
+#include "ardour/chord_generator.h"
 #include "ardour/midi_region.h"
 #include "ardour/session.h"
 
@@ -77,18 +79,18 @@ show_text (cairo_t* cr, Gtk::Widget& w, std::string const& m, char const* font, 
 	pango_cairo_show_layout (cr, l->gobj ());
 }
 
-const int64_t chord_slop = Beats::PPQN / 16; /* notes starting this close together are one chord */
+const int64_t chord_slop = Beats::PPQN / 16; /* chords starting this close together are the same place */
+const int64_t min_len    = Beats::PPQN / 16;
 
 } // namespace
 
-std::vector<ChordLane::ClipNote> ChordLane::_clipboard;
+std::vector<ChordLane::ClipChord> ChordLane::_clipboard;
 int64_t                          ChordLane::_clip_span = 0;
 
 ChordLane::ChordLane (ChordPads& p)
 	: _pads (p)
 	, _session (0)
 	, _history (0)
-	, _channel (0)
 	, _origin (0)
 	, _r_start (0)
 	, _r_end (Beats::PPQN * 16)
@@ -134,10 +136,6 @@ ChordLane::set_region (std::shared_ptr<MidiRegion> r)
 	_sel    = -1;
 	_selection.clear ();
 	if (_region) {
-		std::shared_ptr<MidiModel> m (_region->model ());
-		if (m) {
-			m->ContentsChanged.connect (_connections, invalidator (*this), std::bind (&ChordLane::rebuild, this), gui_context ());
-		}
 		_region->PropertyChanged.connect (_connections, invalidator (*this), std::bind (&ChordLane::rebuild, this), gui_context ());
 	}
 	rebuild ();
@@ -150,17 +148,16 @@ ChordLane::source_beats (int64_t tick) const
 }
 
 int64_t
-ChordLane::note_tick (NotePtr const& n) const
+ChordLane::lane_tick (int64_t source_ticks) const
 {
-	return _region->source_beats_to_absolute_beats (n->time ()).to_ticks () - _origin;
+	return _region->source_beats_to_absolute_beats (Beats::ticks (source_ticks)).to_ticks () - _origin;
 }
 
 void
 ChordLane::rebuild ()
 {
 	_blocks.clear ();
-	std::shared_ptr<MidiModel> model (_region ? _region->model () : std::shared_ptr<MidiModel> ());
-	if (!model) {
+	if (!_region) {
 		queue_resize_width ();
 		return;
 	}
@@ -176,37 +173,22 @@ ChordLane::rebuild ()
 	_r_start   = pos.beats ().to_ticks () - _origin;
 	_r_end     = _region->end_position ().beats ().to_ticks () - _origin;
 
-	/* the notes in the region, in time order, grouped by their start */
-	std::vector<NotePtr> notes;
-	{
-		MidiModel::ReadLock lm (model->read_lock ());
-		for (auto const& n : model->notes ()) {
-			if (_channel >= 0 && n->channel () != _channel) {
-				continue;
-			}
-			const int64_t t = note_tick (n);
-			if (t >= _r_start && t < _r_end) {
-				notes.push_back (n);
-			}
+	/* the chord events inside the region (the trim hides the others), each ending where the next starts */
+	std::vector<ChordTheory::Event> ev = ChordGenerator::region_events (_region);
+	for (size_t i = 0; i < ev.size (); ++i) {
+		Block b;
+		b.start = lane_tick (ev[i].start);
+		b.end   = lane_tick (ev[i].start + ev[i].length);
+		if (i + 1 < ev.size ()) {
+			b.end = std::min (b.end, lane_tick (ev[i + 1].start));
 		}
-	}
-	std::sort (notes.begin (), notes.end (), [this] (NotePtr const& a, NotePtr const& b) { return note_tick (a) < note_tick (b); });
-	for (auto const& n : notes) {
-		const int64_t t = note_tick (n);
-		const int64_t e = t + n->length ().to_ticks ();
-		if (_blocks.empty () || t - _blocks.back ().start > chord_slop) {
-			Block b;
-			b.start = t;
-			b.end   = e;
-			_blocks.push_back (b);
+		b.end = std::min (b.end, _r_end);
+		if (b.start < _r_start || b.start >= _r_end || b.end <= b.start) {
+			continue;
 		}
-		Block& b = _blocks.back ();
-		b.end    = std::max (b.end, e);
-		b.notes.push_back (n);
-		b.pitches.push_back (n->note ());
-	}
-	for (auto& b : _blocks) {
-		std::sort (b.pitches.begin (), b.pitches.end ());
+		b.chord   = ev[i].chord;
+		b.pitches = ChordTheory::chord_pitches (b.chord);
+		_blocks.push_back (b);
 	}
 	if (_sel >= (int) _blocks.size ()) {
 		_sel = -1;
@@ -220,6 +202,53 @@ ChordLane::rebuild ()
 	}
 	_selection.swap (keep);
 	queue_resize_width ();
+}
+
+void
+ChordLane::commit (std::string const& what, std::vector<Block> blocks)
+{
+	if (!_region || !_history) {
+		return;
+	}
+	/* in time order; one chord per place (the later one in the list wins), none longer than up to the next */
+	std::stable_sort (blocks.begin (), blocks.end (), [] (Block const& a, Block const& b) { return a.start < b.start; });
+	std::vector<Block> clean;
+	for (auto const& b : blocks) {
+		if (b.end - b.start < min_len || b.start >= _r_end) {
+			continue;
+		}
+		if (!clean.empty () && b.start - clean.back ().start < chord_slop) {
+			clean.back () = b;
+			continue;
+		}
+		clean.push_back (b);
+	}
+	/* the events outside the region (hidden by a trim) stay */
+	std::vector<ChordTheory::Event> ev;
+	for (auto const& e : ChordGenerator::region_events (_region)) {
+		const int64_t t = lane_tick (e.start);
+		if (t < _r_start || t >= _r_end) {
+			ev.push_back (e);
+		}
+	}
+	for (size_t i = 0; i < clean.size (); ++i) {
+		int64_t end = std::min (clean[i].end, _r_end);
+		if (i + 1 < clean.size ()) {
+			end = std::min (end, clean[i + 1].start);
+		}
+		ChordTheory::Event e;
+		e.start  = source_beats (std::max (_r_start, clean[i].start)).to_ticks ();
+		e.length = source_beats (end).to_ticks () - e.start;
+		e.chord  = clean[i].chord;
+		if (e.start >= 0 && e.length > 0) {
+			ev.push_back (e);
+		}
+	}
+	_history->begin_reversible_command (what);
+	_region->clear_changes ();
+	ChordGenerator::set_region_events (_region, ev);
+	_history->add_command (new PBD::StatefulDiffCommand (_region));
+	_history->commit_reversible_command ();
 }
 
 void
@@ -348,7 +377,7 @@ ChordLane::on_expose_event (GdkEventExpose* ev)
 		if (bw < 30) {
 			continue;
 		}
-		show_text (cr, *this, ChordPads::notes_markup (b.pitches), "Sans Bold 12", x0 + 6, top + bh / 2 - 6, x1 - x0 - 12, 0xffffff, true);
+		show_text (cr, *this, ChordPads::chord_markup (b.chord), "Sans Bold 12", x0 + 6, top + bh / 2 - 6, x1 - x0 - 12, 0xffffff, true);
 		if (bw < 48) {
 			continue;
 		}
@@ -423,8 +452,7 @@ ChordLane::on_button_press_event (GdkEventButton* ev)
 	if (ev->type == GDK_2BUTTON_PRESS) {
 		if (b < 0) {
 			/* double-click on empty space: the selected pad goes there */
-			const int pad = _pads.selected ();
-			insert_notes (_pads.pitches (pad), _pads.name (pad), snap (x_tick (ev->x), ev->state & GDK_SHIFT_MASK), _pads.length ().to_ticks ());
+			insert_chord (ChordPads::pad (_pads.selected ()), snap (x_tick (ev->x), ev->state & GDK_SHIFT_MASK), _pads.length ().to_ticks ());
 		}
 		return true;
 	}
@@ -659,7 +687,7 @@ ChordLane::handle_key (GdkEventKey* ev)
 		}
 		paste (_clipboard, _clip_span, at, _("paste chords"));
 	} else if (ctrl && key == GDK_KEY_d && !_selection.empty ()) {
-		std::vector<ClipNote> c;
+		std::vector<ClipChord> c;
 		int64_t               span;
 		copy_selection (c, span);
 		paste (c, span, selection_end (), _("duplicate chords"));
@@ -715,7 +743,7 @@ ChordLane::selection_end () const
 }
 
 void
-ChordLane::copy_selection (std::vector<ClipNote>& out, int64_t& span) const
+ChordLane::copy_selection (std::vector<ClipChord>& out, int64_t& span) const
 {
 	out.clear ();
 	int64_t from = -1, to = -1;
@@ -727,49 +755,48 @@ ChordLane::copy_selection (std::vector<ClipNote>& out, int64_t& span) const
 	}
 	span = std::max<int64_t> (0, to - from);
 	for (size_t i = 0; i < _blocks.size (); ++i) {
-		if (!is_sel ((int) i)) {
-			continue;
-		}
-		for (auto const& n : _blocks[i].notes) {
-			ClipNote c;
-			c.off      = note_tick (n) - from;
-			c.len      = n->length ().to_ticks ();
-			c.pitch    = n->note ();
-			c.velocity = n->velocity ();
-			c.channel  = n->channel ();
+		if (is_sel ((int) i)) {
+			ClipChord c;
+			c.off   = _blocks[i].start - from;
+			c.len   = _blocks[i].end - _blocks[i].start;
+			c.chord = _blocks[i].chord;
 			out.push_back (c);
 		}
 	}
 }
 
 void
-ChordLane::paste (std::vector<ClipNote> const& clip, int64_t span, int64_t at, std::string const& what)
+ChordLane::paste (std::vector<ClipChord> const& clip, int64_t span, int64_t at, std::string const& what)
 {
-	std::shared_ptr<MidiModel> model (_region ? _region->model () : std::shared_ptr<MidiModel> ());
-	if (!model || !_history || clip.empty ()) {
+	if (!_region || !_history || clip.empty ()) {
 		return;
 	}
 	at = std::max (_r_start, at);
 	if (at >= _r_end) {
 		return;
 	}
-	MidiModel::NoteDiffCommand* cmd = model->new_note_diff_command (what);
 	/* the chords where the pasted ones go are replaced */
+	std::vector<Block> nb;
 	for (auto const& b : _blocks) {
 		if (b.start >= at && b.start < at + span) {
-			for (auto const& n : b.notes) {
-				cmd->remove (n);
-			}
-		}
-	}
-	for (auto const& c : clip) {
-		const int64_t t = at + c.off;
-		if (t >= _r_end) {
 			continue;
 		}
-		cmd->add (NotePtr (new Evoral::Note<Beats> (c.channel, source_beats (t), Beats::ticks (std::min (c.len, _r_end - t)), c.pitch, c.velocity)));
+		Block k = b;
+		if (k.start < at && k.end > at) {
+			k.end = at; /* a chord sounding into the pasted ones ends there */
+		}
+		nb.push_back (k);
 	}
-	model->apply_diff_command_as_commit (*_history, cmd);
+	for (auto const& c : clip) {
+		Block b;
+		b.start = at + c.off;
+		b.end   = std::min (b.start + c.len, _r_end);
+		b.chord = c.chord;
+		if (b.start < _r_end) {
+			nb.push_back (b);
+		}
+	}
+	commit (what, nb);
 	select_starting (at, at + span);
 	queue_draw ();
 }
@@ -791,35 +818,45 @@ ChordLane::on_focus_out_event (GdkEventFocus* ev)
 void
 ChordLane::apply_drag ()
 {
-	std::shared_ptr<MidiModel> model (_region ? _region->model () : std::shared_ptr<MidiModel> ());
-	if (!model || !_history || _drag_block < 0 || _drag_block >= (int) _blocks.size ()) {
+	if (!_region || !_history || _drag_block < 0 || _drag_block >= (int) _blocks.size ()) {
 		return;
 	}
-	MidiModel::NoteDiffCommand* cmd = model->new_note_diff_command (_drag == 1 ? _("move chords") : _("change chord length"));
-	std::vector<int64_t>        keep;
+	std::vector<Block>   moved, rest;
+	std::vector<int64_t> keep;
 	for (size_t i = 0; i < _blocks.size (); ++i) {
+		Block b = _blocks[i];
 		if (!drags ((int) i)) {
+			rest.push_back (b);
 			continue;
 		}
-		Block const& b = _blocks[i];
-		for (auto const& n : b.notes) {
-			const int64_t t = note_tick (n);
-			const int64_t e = t + n->length ().to_ticks ();
-			if (_drag == 1) {
-				cmd->change (n, MidiModel::NoteDiffCommand::StartTime, source_beats (t + _drag_delta));
-			} else if (_drag == 2) {
-				/* the start moves, the end stays */
-				const int64_t ns = std::min (e - Beats::PPQN / 16, b.start + _drag_delta);
-				cmd->change (n, MidiModel::NoteDiffCommand::StartTime, source_beats (ns));
-				cmd->change (n, MidiModel::NoteDiffCommand::Length, Beats::ticks (e - ns));
-			} else {
-				const int64_t ne = std::max (t + Beats::PPQN / 16, b.end + _drag_delta);
-				cmd->change (n, MidiModel::NoteDiffCommand::Length, Beats::ticks (ne - t));
+		if (_drag == 1) {
+			b.start += _drag_delta;
+			b.end += _drag_delta;
+		} else if (_drag == 2) {
+			b.start = std::min (b.end - min_len, b.start + _drag_delta); /* the start moves, the end stays */
+		} else {
+			b.end = std::max (b.start + min_len, b.end + _drag_delta);
+		}
+		keep.push_back (b.start);
+		moved.push_back (b);
+	}
+	/* the dragged chords take their place: chords under them go, a chord sounding into them ends there */
+	std::vector<Block> nb;
+	for (auto b : rest) {
+		bool covered = false;
+		for (auto const& m : moved) {
+			if (b.start >= m.start && b.start < m.end) {
+				covered = true;
+			} else if (b.start < m.start && b.end > m.start) {
+				b.end = m.start;
 			}
 		}
-		keep.push_back (_drag == 3 ? b.start : (_drag == 2 ? std::min (b.end - Beats::PPQN / 16, b.start + _drag_delta) : b.start + _drag_delta));
+		if (!covered) {
+			nb.push_back (b);
+		}
 	}
-	model->apply_diff_command_as_commit (*_history, cmd);
+	nb.insert (nb.end (), moved.begin (), moved.end ());
+	commit (_drag == 1 ? _("move chords") : _("change chord length"), nb);
 	/* the dragged chords stay selected */
 	_selection.clear ();
 	for (size_t i = 0; i < _blocks.size (); ++i) {
@@ -835,55 +872,65 @@ ChordLane::apply_drag ()
 void
 ChordLane::delete_selected ()
 {
-	std::shared_ptr<MidiModel> model (_region ? _region->model () : std::shared_ptr<MidiModel> ());
-	if (!model || !_history || _selection.empty ()) {
+	if (!_region || !_history || _selection.empty ()) {
 		return;
 	}
-	MidiModel::NoteDiffCommand* cmd = model->new_note_diff_command (_("delete chords"));
-	int                         first = -1;
+	std::vector<Block> nb;
+	int                first = -1;
 	for (size_t i = 0; i < _blocks.size (); ++i) {
 		if (is_sel ((int) i)) {
 			first = first < 0 ? (int) i : first;
-			for (auto const& n : _blocks[i].notes) {
-				cmd->remove (n);
-			}
+		} else {
+			nb.push_back (_blocks[i]);
 		}
 	}
-	model->apply_diff_command_as_commit (*_history, cmd);
+	commit (_("delete chords"), nb);
 	/* the next chord gets selected, so Delete can be held */
 	select_only (_blocks.empty () ? -1 : std::min (first, (int) _blocks.size () - 1));
 	queue_draw ();
 }
 
 void
-ChordLane::insert_notes (std::vector<uint8_t> const& p, std::string const& name, int64_t tick, int64_t len)
+ChordLane::insert_chord (ChordTheory::Chord const& c, int64_t tick, int64_t len)
 {
-	std::shared_ptr<MidiModel> model (_region ? _region->model () : std::shared_ptr<MidiModel> ());
-	if (!model || !_history || p.empty ()) {
+	if (!_region || !_history) {
 		return;
 	}
 	tick = std::max (_r_start, tick);
 	if (tick >= _r_end) {
 		return;
 	}
-	len = std::max<int64_t> (Beats::PPQN / 16, std::min (len, _r_end - tick));
-	MidiModel::NoteDiffCommand* cmd = model->new_note_diff_command (string_compose (_("add chord %1"), name));
-	/* dropped onto a chord: it takes that one's place and length */
+	len = std::max<int64_t> (min_len, std::min (len, _r_end - tick));
+	std::vector<Block> nb;
+	bool               replaced = false;
 	for (auto const& b : _blocks) {
-		if (tick >= b.start && tick < b.end) {
-			tick = b.start;
-			len  = b.end - b.start;
-			for (auto const& n : b.notes) {
-				cmd->remove (n);
-			}
-			break;
+		if (!replaced && tick >= b.start && tick < b.end) {
+			/* dropped onto a chord: it takes that one's place and length */
+			Block r = b;
+			r.chord  = c;
+			nb.push_back (r);
+			tick     = b.start;
+			replaced = true;
+			continue;
 		}
+		nb.push_back (b);
 	}
-	const uint8_t ch = (uint8_t) std::max (0, std::min (15, _channel));
-	for (uint8_t n : p) {
-		cmd->add (NotePtr (new Evoral::Note<Beats> (ch, source_beats (tick), Beats::ticks (len), n, 100)));
+	if (!replaced) {
+		Block b;
+		b.start = tick;
+		b.end   = tick + len;
+		b.chord = c;
+		/* it does not run into the next chord; a chord before it ends where it starts */
+		for (auto& k : nb) {
+			if (k.start > tick) {
+				b.end = std::min (b.end, k.start);
+			} else if (k.end > tick) {
+				k.end = tick;
+			}
+		}
+		nb.push_back (b);
 	}
-	model->apply_diff_command_as_commit (*_history, cmd);
+	commit (string_compose (_("add chord %1"), ChordPads::chord_name (c)), nb);
 	select_starting (tick, tick + 1);
 	/* the new chord is selected: Ctrl+C / Ctrl+V must reach the lane now, not the editor
 	 * (which would copy the whole region and paste it as a new layer) */
@@ -892,7 +939,7 @@ ChordLane::insert_notes (std::vector<uint8_t> const& p, std::string const& name,
 }
 
 void
-ChordLane::insert_at_playhead (std::vector<uint8_t> const& p, std::string const& name, int64_t len)
+ChordLane::insert_at_playhead (ChordTheory::Chord const& c, int64_t len)
 {
 	if (!_session || !_region) {
 		return;
@@ -901,7 +948,7 @@ ChordLane::insert_at_playhead (std::vector<uint8_t> const& p, std::string const&
 	if (t < _r_start || t >= _r_end) {
 		t = _r_start;
 	}
-	insert_notes (p, name, snap (t, false), len);
+	insert_chord (c, snap (t, false), len);
 }
 
 bool
@@ -932,13 +979,12 @@ void
 ChordLane::on_drag_data_received (Glib::RefPtr<Gdk::DragContext> const& ctx, int x, int y, Gtk::SelectionData const& data, guint, guint time)
 {
 	_drop_tick = -1;
-	std::vector<uint8_t> notes;
-	std::string          name;
-	if (data.get_length () <= 0 || !_pads.drag_chord (data.get_data_as_string (), notes, name)) {
+	ChordTheory::Chord c;
+	if (data.get_length () <= 0 || !_pads.drag_chord (data.get_data_as_string (), c)) {
 		ctx->drag_finish (false, false, time);
 		return;
 	}
-	insert_notes (notes, name, snap (x_tick (x), false), _pads.length ().to_ticks ());
+	insert_chord (c, snap (x_tick (x), false), _pads.length ().to_ticks ());
 	ctx->drag_finish (true, false, time);
 	(void) y;
 }

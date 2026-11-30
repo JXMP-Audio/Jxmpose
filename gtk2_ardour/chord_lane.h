@@ -26,8 +26,9 @@
 
 #include "pbd/signals.h"
 
-#include "evoral/Note.h"
 #include "temporal/beats.h"
+
+#include "ardour/chord_theory.h"
 
 namespace ARDOUR {
 	class MidiRegion;
@@ -39,10 +40,9 @@ namespace PBD {
 
 class ChordPads;
 
-/** The region's notes as a row of chords (Chord Pads mode, instead of the piano roll): notes starting
- *  together form one block named by the chord they make. Blocks are moved and resized like notes (their
- *  notes go with them), Delete removes one, pads and chords of the circle dropped here are written at the
- *  drop position (onto a block: replace it). Ctrl+wheel zooms, a click on the ruler moves the playhead. */
+/** The chord events of a chord-track region as a row of chord blocks (the Chord Editor). Blocks are moved
+ *  and resized with the mouse, Delete removes one, pads and chords of the circle dropped here are written at
+ *  the drop position (onto a block: replace it). Ctrl+wheel zooms, a click on the ruler moves the playhead. */
 class ChordLane : public Gtk::DrawingArea
 {
 public:
@@ -54,12 +54,11 @@ public:
 	void set_session (ARDOUR::Session* s) { _session = s; }
 	void set_region (std::shared_ptr<ARDOUR::MidiRegion>);
 	void set_history (PBD::HistoryOwner* h) { _history = h; }
-	void set_channel (int c) { _channel = c; }
 
-	/** write notes at a position of the region's timeline (ticks from the start of its first bar) */
-	void insert_notes (std::vector<uint8_t> const&, std::string const& name, int64_t tick, int64_t len);
-	/** write notes at the playhead (snapped to the beat; outside the region at its start) */
-	void insert_at_playhead (std::vector<uint8_t> const&, std::string const& name, int64_t len);
+	/** write a chord at a position of the region's timeline (ticks from the start of its first bar) */
+	void insert_chord (ChordTheory::Chord const&, int64_t tick, int64_t len);
+	/** write a chord at the playhead (snapped to the beat; outside the region at its start) */
+	void insert_at_playhead (ChordTheory::Chord const&, int64_t len);
 	/** Delete removes the selected chords, Left/Right select the neighbours, Ctrl+A/C/X/V/D select all,
 	 *  copy, cut, paste (at the mouse, outside the lane after the selection or at the playhead) and duplicate, Escape deselects */
 	bool handle_key (GdkEventKey*);
@@ -80,12 +79,10 @@ protected:
 	void on_drag_leave (Glib::RefPtr<Gdk::DragContext> const&, guint);
 
 private:
-	typedef std::shared_ptr<Evoral::Note<Temporal::Beats> > NotePtr;
-
 	struct Block {
-		int64_t              start, end; ///< ticks from _origin
-		std::vector<NotePtr> notes;
-		std::vector<int>     pitches;    ///< sorted
+		int64_t            start, end; ///< ticks from _origin
+		ChordTheory::Chord chord;
+		std::vector<int>   pitches;    ///< sorted
 	};
 
 	ChordPads&                          _pads;
@@ -94,7 +91,6 @@ private:
 	PBD::HistoryOwner*                  _history;
 	PBD::ScopedConnectionList           _connections;
 	sigc::connection                    _timer;
-	int                                 _channel;
 
 	std::vector<Block> _blocks;
 	int64_t            _origin;              ///< absolute ticks of the first bar line
@@ -107,17 +103,17 @@ private:
 	int                _sel;       ///< the chord clicked or stepped to last (anchor of Shift-click ranges)
 	std::set<int64_t>  _selection; ///< starts of the selected chords
 
-	struct ClipNote {
-		int64_t off, len; ///< from the start of the copied chords
-		uint8_t pitch, velocity, channel;
+	struct ClipChord {
+		int64_t            off, len; ///< from the start of the copied chords
+		ChordTheory::Chord chord;
 	};
-	static std::vector<ClipNote> _clipboard;
+	static std::vector<ClipChord> _clipboard;
 	static int64_t               _clip_span;
 
 	bool    is_sel (int i) const { return i >= 0 && i < (int) _blocks.size () && _selection.count (_blocks[i].start); }
 	void    select_only (int i);
-	void    copy_selection (std::vector<ClipNote>&, int64_t& span) const;
-	void    paste (std::vector<ClipNote> const&, int64_t span, int64_t at, std::string const& what);
+	void    copy_selection (std::vector<ClipChord>&, int64_t& span) const;
+	void    paste (std::vector<ClipChord> const&, int64_t span, int64_t at, std::string const& what);
 	int64_t selection_end () const;
 	void    select_starting (int64_t from, int64_t to);
 	int     _hover;
@@ -145,7 +141,9 @@ private:
 	bool    tick_timer ();
 
 	Temporal::Beats source_beats (int64_t tick) const;
-	int64_t         note_tick (NotePtr const&) const;
+	int64_t         lane_tick (int64_t source_ticks) const; ///< a chord event's time on the lane
+	/** write the blocks as the region's chord events (one undo step) */
+	void            commit (std::string const& what, std::vector<Block> blocks);
 
 	void apply_drag ();
 	void delete_selected ();

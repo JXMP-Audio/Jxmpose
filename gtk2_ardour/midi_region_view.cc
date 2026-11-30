@@ -46,6 +46,7 @@
 #include "ardour/midi_region.h"
 #include "ardour/midi_source.h"
 #include "ardour/midi_track.h"
+#include "ardour/chord_generator.h"
 #include "ardour/operations.h"
 #include "ardour/quantize.h"
 
@@ -55,6 +56,9 @@
 #include "evoral/midi_util.h"
 
 #include "canvas/debug.h"
+#include "canvas/text.h"
+#include "canvas/rectangle.h"
+#include "canvas/container.h"
 
 #include "automation_region_view.h"
 #include "automation_time_axis.h"
@@ -70,6 +74,7 @@
 #include "midi_cut_buffer.h"
 #include "midi_list_editor.h"
 #include "midi_region_view.h"
+#include "chord_pads.h"
 #include "midi_streamview.h"
 #include "midi_time_axis.h"
 #include "midi_util.h"
@@ -110,6 +115,7 @@ MidiRegionView::MidiRegionView (ArdourCanvas::Container*      parent,
                                 uint32_t                      basic_color)
 	: RegionView (parent, tv, r, spu, basic_color)
 	, MidiView (std::dynamic_pointer_cast<MidiTrack> (tv.stripable()), *group, ec, *dynamic_cast<MidiStreamView*>(tv.view()))
+	, _chord_group (0)
 {
 	connect_to_diskstream ();
 }
@@ -124,6 +130,7 @@ MidiRegionView::MidiRegionView (ArdourCanvas::Container*      parent,
                                 TimeAxisViewItem::Visibility  visibility)
 	: RegionView (parent, tv, r, spu, basic_color, recording, visibility)
 	, MidiView (std::dynamic_pointer_cast<MidiTrack> (tv.stripable()), *group, ec, *dynamic_cast<MidiStreamView*>(tv.view()))
+	, _chord_group (0)
 {
 	connect_to_diskstream ();
 }
@@ -132,6 +139,7 @@ MidiRegionView::MidiRegionView (const MidiRegionView& other)
 	: sigc::trackable(other)
 	, RegionView (other)
 	, MidiView (other)
+	, _chord_group (0)
 {
 	init (false);
 }
@@ -139,6 +147,7 @@ MidiRegionView::MidiRegionView (const MidiRegionView& other)
 MidiRegionView::MidiRegionView (const MidiRegionView& other, std::shared_ptr<MidiRegion> region)
 	: RegionView (other, std::shared_ptr<Region> (region))
 	, MidiView (other)
+	, _chord_group (0)
 {
 	init (true);
 }
@@ -165,6 +174,10 @@ MidiRegionView::init (bool /*wfd*/)
 	reset_width_dependent_items (_pixel_width);
 
 	_note_group->parent()->raise_to_top();
+
+	if (is_chord_region ()) {
+		redisplay_chords ();
+	}
 
 	Config->ParameterChanged.connect (*this, invalidator (*this), std::bind (&MidiRegionView::parameter_changed, this, _1), gui_context());
 	connect_to_diskstream ();
@@ -218,6 +231,96 @@ MidiRegionView::region_resized (PBD::PropertyChange const & change)
 {
 	RegionView::region_resized (change);
 	MidiView::region_resized (change);
+	if (_chord_group || is_chord_region ()) {
+		redisplay_chords ();
+	}
+}
+
+void
+MidiRegionView::region_changed (PBD::PropertyChange const & what_changed)
+{
+	RegionView::region_changed (what_changed);
+	if (what_changed.contains (ARDOUR::Properties::chords) && is_chord_region ()) {
+		redisplay_chords ();
+	}
+}
+
+bool
+MidiRegionView::is_chord_region () const
+{
+	std::shared_ptr<ARDOUR::MidiTrack> t = _midi_track;
+	if (!t) {
+		RouteUI* rui = dynamic_cast<RouteUI*> (&trackview);
+		t = rui ? std::dynamic_pointer_cast<ARDOUR::MidiTrack> (rui->route ()) : t;
+	}
+	return t && t->chord_generator ();
+}
+
+void
+MidiRegionView::redisplay_chords ()
+{
+	if (!_chord_group) {
+		_chord_group = new ArdourCanvas::Container (group);
+		CANVAS_DEBUG_NAME (_chord_group, string_compose ("chord group for %1", get_item_name ()));
+		_chord_group->set_ignore_events (true); /* clicks go to the region (select, move, open the chord editor) */
+	}
+	_chord_group->clear (true);
+	_note_group->hide (); /* the generated notes are never shown, only the chords */
+
+	const bool   name_bar = UIConfiguration::instance ().get_show_name_highlight () && high_enough_for_name;
+	const double top      = 2;
+	const double bottom   = std::max (top + 4, _height - (name_bar ? NAME_HIGHLIGHT_SIZE : 0) - 2);
+	const double spp      = std::max (1.0, samples_per_pixel);
+	const samplepos_t r0  = _region->position ().samples ();
+	const samplepos_t r1  = _region->end_position ().samples ();
+	const double width    = (double) (r1 - r0) / spp;
+
+	std::vector<ChordTheory::Event> ev = ARDOUR::ChordGenerator::region_events (_region);
+	for (size_t i = 0; i < ev.size (); ++i) {
+		int64_t end_ticks = ev[i].start + ev[i].length;
+		if (i + 1 < ev.size ()) {
+			end_ticks = std::min (end_ticks, ev[i + 1].start);
+		}
+		const samplepos_t s = std::max (r0, _region->source_beats_to_absolute_time (Temporal::Beats::ticks (ev[i].start)).samples ());
+		const samplepos_t e = std::min (r1, _region->source_beats_to_absolute_time (Temporal::Beats::ticks (end_ticks)).samples ());
+		if (e <= s) {
+			continue;
+		}
+		const double x0 = std::floor ((double) (s - r0) / spp) + 1;
+		const double x1 = std::min (width - 1, std::floor ((double) (e - r0) / spp) - 1);
+		if (x1 - x0 < 2) {
+			continue;
+		}
+		ArdourCanvas::Rectangle* r = new ArdourCanvas::Rectangle (_chord_group, ArdourCanvas::Rect (x0, top, x1, bottom));
+		r->set_corner_radius (std::min (4.0, (x1 - x0) / 3));
+		r->set_fill_color (0x4d5056e6);
+		r->set_outline_color (0x6a6f77ff);
+		r->set_ignore_events (true);
+		if (x1 - x0 < 24 || bottom - top < 12) {
+			continue;
+		}
+		ArdourCanvas::Text* t = new ArdourCanvas::Text (_chord_group);
+		t->set_font_description (Pango::FontDescription (bottom - top >= 30 ? "Sans Bold 11" : "Sans Bold 8"));
+		t->set_color (0xffffffff);
+		t->set (ChordPads::chord_name (ev[i].chord));
+		t->set_position (ArdourCanvas::Duple (x0 + 4, top + 2));
+		t->clamp_width (x1 - x0 - 8);
+		t->set_ignore_events (true);
+		if (bottom - top >= 40 && x1 - x0 >= 40) {
+			std::string nn;
+			for (int p : ChordTheory::chord_pitches (ev[i].chord)) {
+				nn += (nn.empty () ? "" : " ") + std::string (ChordPads::pc_name (p % 12));
+			}
+			ArdourCanvas::Text* n = new ArdourCanvas::Text (_chord_group);
+			n->set_font_description (Pango::FontDescription ("Sans 7"));
+			n->set_color (0xb4bbc4ff);
+			n->set (nn);
+			n->set_position (ArdourCanvas::Duple (x0 + 4, bottom - 12));
+			n->clamp_width (x1 - x0 - 8);
+			n->set_ignore_events (true);
+		}
+	}
+	_chord_group->raise_to_top ();
 }
 
 InstrumentInfo&
@@ -302,7 +405,7 @@ MidiRegionView::canvas_group_event(GdkEvent* ev)
 		return false;
 	}
 
-	if (!_editing_context.internal_editing()) {
+	if (!_editing_context.internal_editing() || is_chord_region ()) {
 		// not in internal edit mode, so just act like a normal region
 		return RegionView::canvas_group_event (ev);
 	}
@@ -535,6 +638,9 @@ MidiRegionView::reset_width_dependent_items (double pixel_width)
 {
 	MidiView::reset_width_dependent_items (pixel_width);
 	RegionView::reset_width_dependent_items (pixel_width);
+	if (_chord_group) {
+		redisplay_chords ();
+	}
 }
 
 void
@@ -542,6 +648,9 @@ MidiRegionView::set_height (double height)
 {
 	MidiView::set_height (height);
 	RegionView::set_height(height);
+	if (_chord_group) {
+		redisplay_chords ();
+	}
 }
 void
 MidiRegionView::set_selected (bool selected)
@@ -586,6 +695,9 @@ void
 MidiRegionView::redisplay (bool view_only)
 {
 	MidiView::redisplay (view_only);
+	if (_chord_group) {
+		_note_group->hide ();
+	}
 }
 
 ArdourCanvas::Item*

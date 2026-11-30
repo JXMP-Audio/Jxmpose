@@ -1349,6 +1349,22 @@ ChordPads::drag_chord (std::string const& data, std::vector<uint8_t>& notes, std
 	return !notes.empty ();
 }
 
+bool
+ChordPads::drag_chord (std::string const& data, ChordTheory::Chord& c) const
+{
+	if (parse_chord_data (data, c)) {
+		return true;
+	}
+	if (!data.empty () && isdigit (data[0])) {
+		const int pad = atoi (data.c_str ());
+		if (pad >= 0 && pad < (int) _pads.size ()) {
+			c = _pads[pad];
+			return true;
+		}
+	}
+	return false;
+}
+
 void
 ChordPads::sound (int pad)
 {
