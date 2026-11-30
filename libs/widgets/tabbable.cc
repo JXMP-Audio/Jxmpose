@@ -248,6 +248,9 @@ Tabbable::default_layout ()
 
 	content_bottom_pane.set_check_divider_position (true);
 	content_bottom_pane.set_divider (0, 0.85);
+	/* the bottom pane (editors of the selection) can be dragged up as far as wanted: the content above only
+	 * keeps room for its toolbar, rulers and a track, not its whole size request */
+	content_bottom_pane.set_child_minsize (content_main_vbox, (int) rint (180 * UIConfigurationBase::instance ().get_ui_scale ()));
 
 	_content_ebox.show_all();
 }
