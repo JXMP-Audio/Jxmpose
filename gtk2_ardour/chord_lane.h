@@ -48,7 +48,7 @@ class ChordLane : public Gtk::DrawingArea
 public:
 	ChordLane (ChordPads&);
 
-	static const int lane_h = 84; /* ruler + one row of chord blocks */
+	static int lane_h (); /* ruler + one row of chord blocks, times the UI scale */
 	~ChordLane ();
 
 	void set_session (ARDOUR::Session* s) { _session = s; }
@@ -59,6 +59,8 @@ public:
 	void insert_chord (ChordTheory::Chord const&, int64_t tick, int64_t len);
 	/** write a chord at the playhead (snapped to the beat; outside the region at its start) */
 	void insert_at_playhead (ChordTheory::Chord const&, int64_t len);
+	/** write a chord right after the last one (at the region start when it has none) */
+	void append_chord (ChordTheory::Chord const&, int64_t len);
 	/** Delete removes the selected chords, Left/Right select the neighbours, Ctrl+A/C/X/V/D select all,
 	 *  copy, cut, paste (at the mouse, outside the lane after the selection or at the playhead) and duplicate, Escape deselects */
 	bool handle_key (GdkEventKey*);
@@ -130,7 +132,7 @@ private:
 	bool    drags (int i) const { return _drag_block >= 0 && (i == _drag_block || (is_sel (_drag_block) && is_sel (i))); }
 	int64_t _drop_tick;  ///< where a dragged chord would land, -1 none
 
-	static const int ruler_h = 20;
+	static int ruler_h ();
 
 	void    rebuild ();
 	void    queue_resize_width ();

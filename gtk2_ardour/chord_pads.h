@@ -24,6 +24,7 @@
 
 #include <ytkmm/box.h>
 #include <ytkmm/label.h>
+#include <ytkmm/scrolledwindow.h>
 
 #include "temporal/beats.h"
 
@@ -40,8 +41,6 @@ namespace ARDOUR {
  *  tension and a bass note, with an inversion and an octave. Holding a pad plays the chord on the track's
  *  instrument, dragging it onto the note editor writes it there. A key fills the pads with its chords and
  *  names them by degree (major, minor, the modes and more scales). The pads are shared by all MIDI editors. */
-class ArdourWindow;
-
 class ChordPads : public Gtk::VBox
 {
 public:
@@ -60,6 +59,8 @@ public:
 
 	/** "Insert at Playhead" was clicked with this pad selected */
 	sigc::signal<void, int> InsertRequested;
+	/** a pad (or the keyboard of the chord editor) was double-clicked: write it after the last chord */
+	sigc::signal<void, int> AppendRequested;
 
 	/** the key of the pads (root 0 .. 11, scale index); set_key fills the pads when it changes */
 	int  key_root () const { return _key_root; }
@@ -106,9 +107,9 @@ public:
 	void silence ();
 
 	class PadGrid;
-	class KeyPicker;
 	class ChordKeys;
 	class Circle;
+	class Card;
 
 private:
 	static std::vector<Chord> _pads;
@@ -129,16 +130,24 @@ private:
 
 	PadGrid*                                    _grid;
 	Circle*                                     _circle;
-	KeyPicker*                                  _root_picker;
-	KeyPicker*                                  _bass_picker;
 	ChordKeys*                                  _chord_keys;
 	ArdourWidgets::ArdourDropdown               _key_dropdown;
 	ArdourWidgets::ArdourDropdown               _scale_dropdown;
 	ArdourWidgets::ArdourButton                 _fill_button;
 	ArdourWidgets::ArdourButton                 _edit_button;
-	Gtk::VBox                                   _editor_box;
-	ArdourWindow*                               _editor_window; /* the chord editor floats: under the pads it squeezed them */
-	void show_editor (bool);
+	ArdourWidgets::ArdourButton                 _tab_pads;
+	ArdourWidgets::ArdourButton                 _tab_edit;
+	int                                         _tab = 0;
+	Gtk::VBox                                   _pads_page;
+	Gtk::VBox                                   _edit_page;
+	Gtk::ScrolledWindow                         _pads_scroller;
+	Gtk::ScrolledWindow                         _edit_scroller;
+	Gtk::Label                                  _notes_label;
+	Gtk::Label                                  _sel_label;
+	std::vector<ArdourWidgets::ArdourButton*>   _root_buttons;
+	std::vector<ArdourWidgets::ArdourButton*>   _bass_buttons;
+	void show_tab (int);
+	void circle_picked (Chord const&);
 	ArdourWidgets::ArdourButton                 _no_bass_button;
 	std::vector<ArdourWidgets::ArdourButton*>   _type_buttons;
 	std::vector<ArdourWidgets::ArdourButton*>   _tension_buttons;

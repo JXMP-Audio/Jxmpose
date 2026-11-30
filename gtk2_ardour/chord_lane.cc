@@ -36,6 +36,7 @@
 #include "chord_lane.h"
 #include "chord_pads.h"
 #include "gui_thread.h"
+#include "ui_config.h"
 
 #include "pbd/i18n.h"
 
@@ -96,7 +97,7 @@ ChordLane::ChordLane (ChordPads& p)
 	, _r_end (Beats::PPQN * 16)
 	, _bar_ticks (Beats::PPQN * 4)
 	, _first_bar (1)
-	, _ppb (48)
+	, _ppb (48 * UIConfiguration::instance ().get_ui_scale ())
 	, _playhead (-1)
 	, _sel (-1)
 	, _hover (-1)
@@ -116,7 +117,7 @@ ChordLane::ChordLane (ChordPads& p)
 	add_events (Gdk::BUTTON_PRESS_MASK | Gdk::BUTTON_RELEASE_MASK | Gdk::POINTER_MOTION_MASK | Gdk::LEAVE_NOTIFY_MASK
 	            | Gdk::ENTER_NOTIFY_MASK | Gdk::SCROLL_MASK | Gdk::KEY_PRESS_MASK | Gdk::FOCUS_CHANGE_MASK);
 	set_can_focus (true);
-	set_size_request (600, lane_h);
+	set_size_request (600, lane_h ());
 	std::vector<Gtk::TargetEntry> targets;
 	targets.push_back (Gtk::TargetEntry (ChordPads::drag_target (), Gtk::TARGET_SAME_APP));
 	drag_dest_set (targets, Gtk::DEST_DEFAULT_DROP | Gtk::DEST_DEFAULT_HIGHLIGHT, Gdk::ACTION_COPY);
@@ -145,6 +146,18 @@ Beats
 ChordLane::source_beats (int64_t tick) const
 {
 	return _region->absolute_time_to_source_beats (timepos_t (Beats::ticks (_origin + tick)));
+}
+
+int
+ChordLane::lane_h ()
+{
+	return (int) lrint (84 * UIConfiguration::instance ().get_ui_scale ());
+}
+
+int
+ChordLane::ruler_h ()
+{
+	return (int) lrint (20 * UIConfiguration::instance ().get_ui_scale ());
 }
 
 int64_t
@@ -255,7 +268,7 @@ void
 ChordLane::queue_resize_width ()
 {
 	const double w = tick_x (_r_end) + 40;
-	set_size_request ((int) std::max (300.0, w), lane_h);
+	set_size_request ((int) std::max (300.0, w), lane_h ());
 	queue_draw ();
 }
 
@@ -270,7 +283,7 @@ int
 ChordLane::block_at (double x, double y, int& edge) const
 {
 	edge = 0;
-	if (y < ruler_h) {
+	if (y < ruler_h ()) {
 		return -1;
 	}
 	for (int i = (int) _blocks.size () - 1; i >= 0; --i) {
@@ -314,29 +327,29 @@ ChordLane::on_expose_event (GdkEventExpose* ev)
 	cairo_paint (cr);
 	/* the region's span */
 	rgb (cr, 0x26292d);
-	cairo_rectangle (cr, tick_x (_r_start), ruler_h, tick_x (_r_end) - tick_x (_r_start), H - ruler_h);
+	cairo_rectangle (cr, tick_x (_r_start), ruler_h (), tick_x (_r_end) - tick_x (_r_start), H - ruler_h ());
 	cairo_fill (cr);
 
 	/* ruler: bars and beats */
 	rgb (cr, 0x2c2f34);
-	cairo_rectangle (cr, 0, 0, get_width (), ruler_h);
+	cairo_rectangle (cr, 0, 0, get_width (), ruler_h ());
 	cairo_fill (cr);
 	const int64_t beat = Beats::PPQN;
 	for (int64_t t = (_r_start / beat) * beat; t <= _r_end; t += beat) {
 		const double x   = std::floor (tick_x (t)) + 0.5;
 		const bool   bar = t % _bar_ticks == 0;
 		rgb (cr, bar ? 0x4c5158 : 0x33363b);
-		cairo_move_to (cr, x, bar ? 4 : ruler_h - 6);
+		cairo_move_to (cr, x, bar ? 4 : ruler_h () - 6);
 		cairo_line_to (cr, x, H);
 		cairo_set_line_width (cr, 1);
 		cairo_stroke (cr);
 		if (bar) {
-			show_text (cr, *this, std::to_string (_first_bar + (int) (t / _bar_ticks)), "Sans 8", x + 3, ruler_h / 2.0, 40, 0x9aa3ad, false);
+			show_text (cr, *this, std::to_string (_first_bar + (int) (t / _bar_ticks)), "Sans 8", x + 3, ruler_h () / 2.0, 40, 0x9aa3ad, false);
 		}
 	}
 
 	/* the chords */
-	const double top = ruler_h + 5, bh = H - ruler_h - 10;
+	const double top = ruler_h () + 5, bh = H - ruler_h () - 10;
 	for (size_t i = 0; i < _blocks.size (); ++i) {
 		Block const& b  = _blocks[i];
 		int64_t      s  = b.start, e = b.end;
@@ -392,7 +405,7 @@ ChordLane::on_expose_event (GdkEventExpose* ev)
 	/* the rubber band */
 	if (_drag == 5 && _dragged) {
 		const double x = std::min (_drag_x0, _band_x1), w = std::abs (_band_x1 - _drag_x0);
-		const double y = std::max ((double) ruler_h, std::min (_band_y0, _band_y1));
+		const double y = std::max ((double) ruler_h (), std::min (_band_y0, _band_y1));
 		const double h = std::min (H, std::max (_band_y0, _band_y1)) - y;
 		cairo_rectangle (cr, x + 0.5, y + 0.5, w, h);
 		rgb (cr, 0x4a90e2, 0.2);
@@ -409,13 +422,13 @@ ChordLane::on_expose_event (GdkEventExpose* ev)
 		cairo_rectangle (cr, x, top, tick_x (_drop_tick + _pads.length ().to_ticks ()) - x, bh);
 		cairo_fill (cr);
 		rgb (cr, 0x4a90e2);
-		cairo_rectangle (cr, x - 1, ruler_h, 2, H - ruler_h);
+		cairo_rectangle (cr, x - 1, ruler_h (), 2, H - ruler_h ());
 		cairo_fill (cr);
 	}
 
 	if (_blocks.empty ()) {
 		show_text (cr, *this, std::string ("<i>") + _("Drag pads or chords of the circle here") + "</i>", "Sans 10", tick_x (_r_start) + 10,
-		      ruler_h + (H - ruler_h) / 2, 400, 0x7c838c, false);
+		      ruler_h () + (H - ruler_h ()) / 2, 400, 0x7c838c, false);
 	}
 
 	/* the playhead */
@@ -438,7 +451,7 @@ ChordLane::on_button_press_event (GdkEventButton* ev)
 	if (ev->button != 1 || !_region) {
 		return false;
 	}
-	if (ev->y < ruler_h) {
+	if (ev->y < ruler_h ()) {
 		/* the ruler moves the playhead */
 		if (_session) {
 			timepos_t const p (Beats::ticks (std::max<int64_t> (0, _origin + snap (x_tick (ev->x), true))));
@@ -625,7 +638,7 @@ ChordLane::on_scroll_event (GdkEventScroll* ev)
 		return false; /* the scrolled window scrolls */
 	}
 	if (ev->direction == GDK_SCROLL_UP) {
-		_ppb = std::min (400.0, _ppb * 1.25);
+		_ppb = std::min (400.0 * UIConfiguration::instance ().get_ui_scale (), _ppb * 1.25);
 	} else if (ev->direction == GDK_SCROLL_DOWN) {
 		_ppb = std::max (8.0, _ppb / 1.25);
 	}
@@ -676,7 +689,7 @@ ChordLane::handle_key (GdkEventKey* ev)
 		int64_t at = -1;
 		if (_mouse_in) {
 			int       edge;
-			const int b = block_at (_mouse_x, ruler_h + 1, edge);
+			const int b = block_at (_mouse_x, ruler_h () + 1, edge);
 			at          = b >= 0 ? _blocks[b].start : snap (x_tick (_mouse_x), ev->state & GDK_SHIFT_MASK);
 		}
 		if (at < 0) {
@@ -951,12 +964,25 @@ ChordLane::insert_at_playhead (ChordTheory::Chord const& c, int64_t len)
 	insert_chord (c, snap (t, false), len);
 }
 
+void
+ChordLane::append_chord (ChordTheory::Chord const& c, int64_t len)
+{
+	if (!_region) {
+		return;
+	}
+	int64_t t = _r_start;
+	for (auto const& b : _blocks) {
+		t = std::max (t, b.end);
+	}
+	insert_chord (c, t, len);
+}
+
 bool
 ChordLane::on_drag_motion (Glib::RefPtr<Gdk::DragContext> const& ctx, int x, int y, guint time)
 {
 	int64_t t = snap (x_tick (x), false);
 	int     edge;
-	const int b = block_at (x, std::max (y, ruler_h + 1), edge);
+	const int b = block_at (x, std::max (y, ruler_h () + 1), edge);
 	if (b >= 0) {
 		t = _blocks[b].start;
 	}

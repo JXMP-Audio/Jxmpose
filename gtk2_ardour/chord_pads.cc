@@ -26,12 +26,15 @@
 #include <ytkmm/drawingarea.h>
 #include <ytkmm/table.h>
 
+#include "pbd/compose.h"
+
 #include "ardour/midi_track.h"
 
 #include "widgets/tooltips.h"
 
 #include "ardour_window.h"
 #include "chord_pads.h"
+#include "ui_config.h"
 #include "ardour/chord_theory.h"
 
 #include "pbd/i18n.h"
@@ -50,13 +53,20 @@ const struct { const char* label; int64_t ticks; } lengths[] = {
 };
 const int n_lengths = sizeof (lengths) / sizeof (lengths[0]);
 
+/* a size in pixels times the UI scale of the preferences */
+int
+sc (double px)
+{
+	return (int) lrint (px * UIConfiguration::instance ().get_ui_scale ());
+}
+
 ArdourButton*
 small_button (std::string const& label, int width = 40)
 {
 	ArdourButton* b = manage (new ArdourButton (label));
 	b->set_name ("tab button");
 	b->set_corner_radius (2);
-	b->set_size_request (width, -1);
+	b->set_size_request (sc (width), sc (28));
 	return b;
 }
 
@@ -64,7 +74,7 @@ Gtk::Label*
 header (std::string const& text, float yalign = 1.0)
 {
 	Gtk::Label* l = manage (new Gtk::Label ());
-	l->set_markup ("<span size='small' foreground='#9aa3ad'>" + text + "</span>");
+	l->set_markup ("<span weight='bold' foreground='#9aa3ad'>" + text + "</span>");
 	l->set_alignment (0.0, yalign);
 	return l;
 }
@@ -227,16 +237,16 @@ parse_chord_data (std::string const& s, ChordPads::Chord& c)
 
 /* ------------------------------------------------------------------------------------------------------ */
 
-/** The pads, laid out like Cubase's: nine in the lower row like white keys, seven above them between
- *  the lower ones like black keys. Grey tiles with the chord name; a coloured strip at the bottom shows
- *  how well the chord would follow the one heard last. */
+/** The pads, laid out like Cubase's: nine in the lower row, seven above them shifted by half a pad (2 + 3 + 2).
+ *  Grey tiles with the chord name and its degree; a coloured bar at the bottom shows how well the chord would
+ *  follow the one heard last (by the circle of fifths). */
 class ChordPads::PadGrid : public Gtk::DrawingArea
 {
 public:
 	PadGrid (ChordPads& o) : _o (o), _hover (-1), _press (-1)
 	{
 		add_events (Gdk::BUTTON_PRESS_MASK | Gdk::BUTTON_RELEASE_MASK | Gdk::POINTER_MOTION_MASK | Gdk::LEAVE_NOTIFY_MASK);
-		set_size_request (420, 150);
+		set_size_request (sc (520), sc (190));
 		std::vector<Gtk::TargetEntry> targets;
 		targets.push_back (Gtk::TargetEntry (drag_target (), Gtk::TARGET_SAME_APP));
 		drag_source_set (targets, Gdk::BUTTON1_MASK, Gdk::ACTION_COPY);
@@ -248,7 +258,8 @@ public:
 	void pad_rect (int i, double& x, double& y, double& w, double& h) const
 	{
 		static const double upper[7] = { 1, 2, 4, 5, 6, 8, 9 };
-		const double slot = get_width () / 9.5;
+		const double gap  = sc (10);
+		const double slot = (get_width () + gap) / 9.5;
 		w = slot - gap;
 		h = (get_height () - gap) / 2.0;
 		if (i < 9) {
@@ -275,37 +286,49 @@ public:
 protected:
 	bool on_expose_event (GdkEventExpose*)
 	{
-		cairo_t* cr = gdk_cairo_create (get_window ()->gobj ());
+		cairo_t*     cr = gdk_cairo_create (get_window ()->gobj ());
+		const double r  = sc (8);
 		for (int i = 0; i < n_pads; ++i) {
 			double x, y, w, h;
 			pad_rect (i, x, y, w, h);
 			const bool   sel = i == _o._sel;
 			Chord const& c   = _o._pads[i];
-			const int    lvl = _o._has_last ? fit (_o._last, c) : 0;
+			const int    lvl = _o._has_last && !sel ? fit (_o._last, c) : 0;
 
-			/* the tile: a slight gradient, lighter when selected or under the mouse, darker while held */
-			const uint32_t top = i == _press ? 0x37393d : (sel ? 0x63676e : (i == _hover ? 0x51545a : 0x4a4d52));
-			const uint32_t bot = i == _press ? 0x2f3134 : (sel ? 0x54585e : (i == _hover ? 0x44474c : 0x3d4045));
-			cairo_pattern_t* g = cairo_pattern_create_linear (0, y, 0, y + h);
-			cairo_pattern_add_color_stop_rgb (g, 0, ((top >> 16) & 0xff) / 255.0, ((top >> 8) & 0xff) / 255.0, (top & 0xff) / 255.0);
-			cairo_pattern_add_color_stop_rgb (g, 1, ((bot >> 16) & 0xff) / 255.0, ((bot >> 8) & 0xff) / 255.0, (bot & 0xff) / 255.0);
-			rounded (cr, x, y, w, h, 2);
-			cairo_set_source (cr, g);
-			cairo_fill_preserve (cr);
-			cairo_pattern_destroy (g);
-			set_rgb (cr, sel ? 0xd6dae0 : 0x232528);
-			cairo_set_line_width (cr, sel ? 1.5 : 1);
-			cairo_stroke (cr);
+			/* the tile: a slight gradient, blue when selected, lighter under the mouse, darker while held */
+			if (sel) {
+				rounded (cr, x, y, w, h, r);
+				set_rgb (cr, i == _press ? 0x285fa4 : 0x2f6fc0);
+				cairo_fill_preserve (cr);
+				set_rgb (cr, 0xffffff);
+				cairo_set_line_width (cr, sc (2));
+				cairo_stroke (cr);
+			} else {
+				const uint32_t top = i == _press ? 0x37393d : (i == _hover ? 0x585b62 : 0x4d5056);
+				const uint32_t bot = i == _press ? 0x2f3134 : (i == _hover ? 0x484b51 : 0x3d4045);
+				cairo_pattern_t* g = cairo_pattern_create_linear (0, y, 0, y + h);
+				cairo_pattern_add_color_stop_rgb (g, 0, ((top >> 16) & 0xff) / 255.0, ((top >> 8) & 0xff) / 255.0, (top & 0xff) / 255.0);
+				cairo_pattern_add_color_stop_rgb (g, 1, ((bot >> 16) & 0xff) / 255.0, ((bot >> 8) & 0xff) / 255.0, (bot & 0xff) / 255.0);
+				rounded (cr, x, y, w, h, r);
+				cairo_set_source (cr, g);
+				cairo_fill_preserve (cr);
+				cairo_pattern_destroy (g);
+				set_rgb (cr, 0x232528);
+				cairo_set_line_width (cr, 1);
+				cairo_stroke (cr);
+			}
 
 			if (fit_colour (lvl)) {
-				cairo_rectangle (cr, x + 1, y + h - 4, w - 2, 3);
+				const double bh = sc (7);
+				rounded (cr, x + sc (6), y + h - bh - sc (6), w - sc (12), bh, bh / 2);
 				set_rgb (cr, fit_colour (lvl));
 				cairo_fill (cr);
 			}
-			markup (cr, *this, chord_markup (c), "Sans Bold 12", x + w / 2, y + h / 2, 0xffffff);
+			const std::string m = chord_markup (c);
+			markup (cr, *this, m, m.size () > 14 ? "Sans Bold 12" : "Sans Bold 15", x + w / 2, y + h / 2 + sc (2), 0xffffff);
 			std::string const deg = degree (c);
 			if (!deg.empty ()) {
-				text (cr, *this, deg, "Sans 8", x + 5, y + 10, sel ? 0xffffff : 0xaab1ba, 0.0);
+				text (cr, *this, deg, "Sans 10", x + sc (9), y + sc (14), sel ? 0xdce9fa : 0xb4bbc4, 0.0);
 			}
 		}
 		cairo_destroy (cr);
@@ -314,8 +337,19 @@ protected:
 
 	bool on_button_press_event (GdkEventButton* ev)
 	{
-		/* (the chord editor opens only with the Edit Chord button: a double-click popped it up while playing pads) */
-		if (ev->button != 1 || ev->type != GDK_BUTTON_PRESS) {
+		if (ev->button != 1) {
+			return false;
+		}
+		if (ev->type == GDK_2BUTTON_PRESS) {
+			/* double-click: the chord goes after the last one */
+			const int p = pad_at (ev->x, ev->y);
+			if (p >= 0) {
+				_o.silence ();
+				_o.AppendRequested (p);
+			}
+			return true;
+		}
+		if (ev->type != GDK_BUTTON_PRESS) {
 			return false;
 		}
 		_press = pad_at (ev->x, ev->y);
@@ -394,87 +428,65 @@ protected:
 	}
 
 private:
-	ChordPads&       _o;
-	int              _hover;
-	int              _press;
-	static const int gap = 5;
+	ChordPads& _o;
+	int        _hover;
+	int        _press;
 };
 
-/** One octave to pick a note class (root, bass) */
-class ChordPads::KeyPicker : public Gtk::DrawingArea
-{
-public:
-	KeyPicker (uint32_t colour) : _colour (colour), _pc (-1)
-	{
-		add_events (Gdk::BUTTON_PRESS_MASK);
-		set_size_request (126, 46);
-	}
-	void set (int pc)
-	{
-		_pc = pc;
-		queue_draw ();
-	}
-	sigc::signal<void, int> Picked;
-
-protected:
-	bool on_expose_event (GdkEventExpose*)
-	{
-		cairo_t* cr = gdk_cairo_create (get_window ()->gobj ());
-		draw_keys (cr, 0, 0, get_width (), get_height () - 1, 60, 72, [this] (int n) { return n % 12 == _pc ? _colour : 0; });
-		/* name of the picked note on its key */
-		if (_pc >= 0) {
-			int whites = 0;
-			for (int n = 60; n < 60 + _pc; ++n) {
-				whites += is_black (n) ? 0 : 1;
-			}
-			const double kw = get_width () / 7.0;
-			const double cx = is_black (_pc) ? whites * kw : whites * kw + kw / 2;
-			text (cr, *this, pc_name (_pc), "Sans Bold 7", cx, is_black (_pc) ? get_height () * 0.42 : get_height () - 9,
-			      0xffffff);
-		}
-		cairo_destroy (cr);
-		return true;
-	}
-	bool on_button_press_event (GdkEventButton* ev)
-	{
-		if (ev->button != 1) {
-			return false;
-		}
-		const int n = draw_keys (0, 0, 0, get_width (), get_height () - 1, 60, 72, [] (int) { return 0u; }, ev->x, ev->y);
-		if (n >= 0) {
-			Picked (n % 12);
-		}
-		return true;
-	}
-
-private:
-	uint32_t _colour;
-	int      _pc;
-};
-
-/** The notes of the selected chord on a keyboard (the bass note in its own colour) */
+/** The notes of the selected chord on a keyboard (the bass note in its own colour). A click plays the chord,
+ *  a double-click writes it after the last chord. */
 class ChordPads::ChordKeys : public Gtk::DrawingArea
 {
 public:
-	ChordKeys () { set_size_request (-1, 62); }
+	ChordKeys ()
+	{
+		add_events (Gdk::BUTTON_PRESS_MASK | Gdk::BUTTON_RELEASE_MASK);
+		set_size_request (-1, sc (88));
+	}
 	void set (std::vector<int> const& notes, bool with_bass)
 	{
 		_notes = notes;
 		_bass  = with_bass;
 		queue_draw ();
 	}
+	sigc::signal<void> Pressed;
+	sigc::signal<void> Released;
+	sigc::signal<void> DoubleClicked;
 
 protected:
+	bool on_button_press_event (GdkEventButton* ev)
+	{
+		if (ev->button != 1) {
+			return false;
+		}
+		if (ev->type == GDK_2BUTTON_PRESS) {
+			DoubleClicked ();
+		} else if (ev->type == GDK_BUTTON_PRESS) {
+			Pressed ();
+		}
+		return true;
+	}
+	bool on_button_release_event (GdkEventButton* ev)
+	{
+		if (ev->button == 1) {
+			Released ();
+		}
+		return true;
+	}
+
 	bool on_expose_event (GdkEventExpose*)
 	{
 		cairo_t*     cr    = gdk_cairo_create (get_window ()->gobj ());
-		const double names = 18; /* the row of note names under the keys */
+		const double names = sc (18); /* the row of note names under the keys */
 		const double kh    = get_height () - names;
-		int          lo = 36, hi = 84; /* C2 .. B5 */
+		int          lo = 36, hi = 72; /* C2 .. B4 */
 		if (!_notes.empty ()) {
 			lo = std::min (lo, _notes.front () / 12 * 12);
 			hi = std::max (hi, (_notes.back () / 12 + 1) * 12);
 		}
+		rounded (cr, 0, 0, get_width (), kh, sc (6));
+		cairo_save (cr);
+		cairo_clip (cr);
 		draw_keys (cr, 0, 0, get_width (), kh, lo, hi, [this] (int n) -> uint32_t {
 			for (size_t i = 0; i < _notes.size (); ++i) {
 				if (_notes[i] == n) {
@@ -483,6 +495,7 @@ protected:
 			}
 			return 0;
 		});
+		cairo_restore (cr);
 		int all = 0;
 		for (int n = lo; n < hi; ++n) {
 			all += is_black (n) ? 0 : 1;
@@ -499,20 +512,15 @@ protected:
 		/* the octaves, on their C keys */
 		for (int n = lo; n < hi; n += 12) {
 			if (n % 12 == 0) {
-				text (cr, *this, "C" + std::to_string (n / 12 - 1), "Sans 7", key_x (n), kh - 7, n == 60 ? 0x30343a : 0x7c838c);
+				text (cr, *this, "C" + std::to_string (n / 12 - 1), "Sans 8", key_x (n), kh - sc (8), n == 60 ? 0x30343a : 0x7c838c);
 			}
 		}
 		/* the notes of the chord, named under the keys */
 		for (size_t i = 0; i < _notes.size (); ++i) {
-			const int   n  = _notes[i];
-			std::string nm = std::string (pc_name (n % 12)) + std::to_string (n / 12 - 1);
-			const double x = key_x (n);
-			set_rgb (cr, (i == 0 && _bass) ? orange : blue);
-			cairo_move_to (cr, x, kh + 1);
-			cairo_line_to (cr, x, kh + 4);
-			cairo_set_line_width (cr, 1.5);
-			cairo_stroke (cr);
-			text (cr, *this, nm, "Sans Bold 9", x, kh + names / 2 + 2, (i == 0 && _bass) ? orange : 0xe6eaef);
+			const int    n  = _notes[i];
+			std::string  nm = signs (pc_name (n % 12)) + std::to_string (n / 12 - 1);
+			const double x  = key_x (n);
+			text (cr, *this, nm, "Sans Bold 9", x, kh + names / 2 + 1, (i == 0 && _bass) ? orange : 0xe6eaef);
 		}
 		cairo_destroy (cr);
 		return true;
@@ -525,29 +533,38 @@ private:
 
 /* ------------------------------------------------------------------------------------------------------ */
 
-/** The circle of fifths as Cubase's chord assistant draws it: the reference chord (the one heard last, or
- *  the key's tonic) at the top, the majors around it on the outer ellipse (IV to the left, V to the right),
- *  their relative minors on the inner one, the leading-tone chords near the centre. A triangle under each
- *  chord shows how well it follows the reference, the key's chords carry their degree. */
+/** The circle of fifths: majors on the outer ring (C at the top, G to the right), their relative minors on the
+ *  middle ring, the leading-tone (diminished) chords on the inner one, rings and spokes drawn between them.
+ *  The colour of a chord shows how well it follows the one heard last; that one is blue with a white edge.
+ *  A click puts the chord on the selected pad and plays it, a drag takes it onto a pad or the chord row. */
 class ChordPads::Circle : public Gtk::DrawingArea
 {
 public:
 	Circle (ChordPads& o) : _o (o), _hover (-1), _press (-1)
 	{
 		add_events (Gdk::BUTTON_PRESS_MASK | Gdk::BUTTON_RELEASE_MASK | Gdk::POINTER_MOTION_MASK | Gdk::LEAVE_NOTIFY_MASK);
-		set_size_request (360, 250);
+		set_size_request (sc (300), sc (300));
 		std::vector<Gtk::TargetEntry> targets;
 		targets.push_back (Gtk::TargetEntry (drag_target (), Gtk::TARGET_SAME_APP));
 		drag_source_set (targets, Gdk::BUTTON1_MASK, Gdk::ACTION_COPY);
 	}
 
 protected:
-	struct Box {
-		double x, y, w, h;
-		Chord  c;
-		int    spelling = -1;
+	struct Dot {
+		double      x, y, r;
+		Chord       c;
+		std::string label;
+		int         font; ///< 0 outer, 1 middle, 2 inner
 	};
-	std::vector<Box> _boxes;
+	std::vector<Dot> _dots;
+
+	/* centre and the unit (the radius of the whole circle is 168 units, as in the mockup) */
+	void geometry (double& cx, double& cy, double& u) const
+	{
+		cx = get_width () / 2.0;
+		cy = get_height () / 2.0;
+		u  = (std::min (get_width (), get_height ()) / 2.0 - 1) / 168.0;
+	}
 
 	Chord ref_chord () const
 	{
@@ -560,47 +577,41 @@ protected:
 
 	void layout ()
 	{
-		_boxes.clear ();
-		const Chord  ref = ref_chord ();
-		const int    key = ref.type == 1 ? (ref.root + 3) % 12 : (ref.type == 2 ? (ref.root + 1) % 12 : ref.root);
-		const double cx = get_width () / 2.0, cy = get_height () / 2.0 + 4;
-		const double W = get_width (), H = get_height ();
-		auto add = [&] (Chord c, double ex, double ey, double a, int spelling) {
-			c.octave = c.root >= 7 ? -1 : 0;
-			Box b;
-			Glib::RefPtr<Pango::Layout> l = create_pango_layout ("");
-			l->set_markup (chord_markup (c, spelling));
-			Pango::FontDescription fd ("Sans Bold 8");
-			l->set_font_description (fd);
-			int tw, th;
-			l->get_pixel_size (tw, th);
-			b.w = std::max (30, tw + 10);
-			b.h = 17;
-			b.x = cx + ex * std::cos (a) - b.w / 2;
-			b.y = cy + ey * std::sin (a) - b.h / 2;
-			b.c = c;
-			b.spelling = spelling;
-			_boxes.push_back (b);
-		};
-		for (int k = -6; k < 6; ++k) {
-			const double a  = -M_PI / 2 + k * M_PI / 6;
-			const int    pc = ((key + 7 * k) % 12 + 12) % 12;
-			/* the conventional names: the flat side of the circle (F Bb Eb Ab Db Gb, Dm Gm Cm Fm Bbm Ebm) with flats */
-			const int fi = (pc * 7) % 12; /* position of the major from C */
-			add (Chord { pc, 0, 0, -1, 0, 0 }, W * 0.43, H * 0.41, a, fi >= 6 ? 1 : 0);
-			add (Chord { (pc + 9) % 12, 1, 0, -1, 0, 0 }, W * 0.29, H * 0.25, a, fi >= 7 ? 1 : 0);
-			if (k == 0) {
-				/* the leading-tone chord of the reference's key, near the centre as in Cubase */
-				add (Chord { (pc + 11) % 12, 2, 0, -1, 0, 0 }, W * 0.12, H * 0.17, M_PI / 3, 0);
+		_dots.clear ();
+		double cx, cy, u;
+		geometry (cx, cy, u);
+		static const double R[3] = { 142, 98, 58 }, D[3] = { 38, 32, 26 };
+		for (int ring = 0; ring < 3; ++ring) {
+			for (int i = 0; i < 12; ++i) {
+				const int    maj = (i * 7) % 12;
+				const double a   = -M_PI / 2 + i * M_PI / 6;
+				Dot          d;
+				d.font = ring;
+				d.r    = D[ring] * u / 2;
+				d.x    = cx + R[ring] * u * std::cos (a);
+				d.y    = cy + R[ring] * u * std::sin (a);
+				/* the conventional spelling: the flat side of the circle (F Bb Eb Ab Db Gb, Dm .. Ebm) with flats */
+				if (ring == 0) {
+					d.c     = Chord { maj, 0, 0, -1, 0, 0 };
+					d.label = signs (i >= 6 ? flat_names[maj] : note_names[maj]);
+				} else if (ring == 1) {
+					d.c     = Chord { (maj + 9) % 12, 1, 0, -1, 0, 0 };
+					d.label = signs (i >= 7 ? flat_names[d.c.root] : note_names[d.c.root]) + "m";
+				} else {
+					d.c     = Chord { (maj + 11) % 12, 2, 0, -1, 0, 0 };
+					d.label = signs (note_names[d.c.root]) + "°";
+				}
+				d.c.octave = d.c.root >= 7 ? -1 : 0;
+				_dots.push_back (d);
 			}
 		}
 	}
 
-	int box_at (double x, double y) const
+	int dot_at (double x, double y) const
 	{
-		for (size_t i = 0; i < _boxes.size (); ++i) {
-			Box const& b = _boxes[i];
-			if (x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h) {
+		for (size_t i = 0; i < _dots.size (); ++i) {
+			Dot const& d = _dots[i];
+			if ((x - d.x) * (x - d.x) + (y - d.y) * (y - d.y) <= d.r * d.r) {
 				return (int) i;
 			}
 		}
@@ -610,67 +621,56 @@ protected:
 	bool on_expose_event (GdkEventExpose*)
 	{
 		layout ();
-		cairo_t*     cr = gdk_cairo_create (get_window ()->gobj ());
-		const double W = get_width (), H = get_height ();
-		const double cx = W / 2.0, cy = H / 2.0 + 4;
+		cairo_t* cr = gdk_cairo_create (get_window ()->gobj ());
+		double   cx, cy, u;
+		geometry (cx, cy, u);
 
-		/* the web: ellipses and spokes */
-		set_rgb (cr, 0x5c6068, 0.55);
-		cairo_set_line_width (cr, 1);
-		for (double f : { 1.0, 0.65, 0.33 }) {
-			cairo_save (cr);
-			cairo_translate (cr, cx, cy);
-			cairo_scale (cr, W * 0.43 * f, H * 0.41 * f);
-			cairo_arc (cr, 0, 0, 1, 0, 2 * M_PI);
-			cairo_restore (cr);
+		/* the rings (darker outside) and the spokes between the twelve keys */
+		static const double   rr[4] = { 168, 119, 76, 42 };
+		static const uint32_t rf[4] = { 0x1b1d20, 0x1f2125, 0x232529, 0x26292e };
+		for (int i = 0; i < 4; ++i) {
+			cairo_arc (cr, cx, cy, rr[i] * u, 0, 2 * M_PI);
+			set_rgb (cr, rf[i]);
+			cairo_fill_preserve (cr);
+			set_rgb (cr, 0x3a3e45);
+			cairo_set_line_width (cr, i == 0 ? 1.5 : 1);
 			cairo_stroke (cr);
 		}
+		set_rgb (cr, 0x34373d);
+		cairo_set_line_width (cr, 1);
 		for (int k = 0; k < 12; ++k) {
-			const double a = -M_PI / 2 + k * M_PI / 6;
-			cairo_move_to (cr, cx, cy);
-			cairo_line_to (cr, cx + W * 0.48 * std::cos (a), cy + H * 0.47 * std::sin (a));
+			const double a = -M_PI / 2 + (k + 0.5) * M_PI / 6;
+			cairo_move_to (cr, cx + 42 * u * std::cos (a), cy + 42 * u * std::sin (a));
+			cairo_line_to (cr, cx + 168 * u * std::cos (a), cy + 168 * u * std::sin (a));
 		}
 		cairo_stroke (cr);
 
 		const Chord ref = ref_chord ();
-		for (size_t i = 0; i < _boxes.size (); ++i) {
-			Box const& b   = _boxes[i];
-			const int  lvl = fit (ref, b.c);
-			draw_box (cr, b, lvl, (int) i == _hover);
+		static const char* fonts[3] = { "Sans Bold 10", "Sans Bold 9", "Sans Bold 8" };
+		for (size_t i = 0; i < _dots.size (); ++i) {
+			Dot const& d    = _dots[i];
+			const bool now  = d.c.root == ref.root && d.c.type == ref.type;
+			const int  lvl  = now ? -1 : fit (ref, d.c);
+			uint32_t   fill = now ? 0x2f6fc0 : (fit_colour (lvl) ? fit_colour (lvl) : 0x2c2f35);
+			if ((int) i == _hover && !now) {
+				fill = fit_colour (lvl) ? fill : 0x3a3e45;
+			}
+			cairo_arc (cr, d.x, d.y, d.r, 0, 2 * M_PI);
+			set_rgb (cr, fill);
+			cairo_fill_preserve (cr);
+			if (now) {
+				set_rgb (cr, 0xffffff);
+				cairo_set_line_width (cr, sc (2));
+			} else {
+				set_rgb (cr, (int) i == _hover ? 0xd6dae0 : (fit_colour (lvl) ? fill : 0x3a3e45));
+				cairo_set_line_width (cr, 1);
+			}
+			cairo_stroke (cr);
+			const uint32_t fg = now ? 0xffffff : (fit_colour (lvl) ? 0x111214 : 0xc9ced5);
+			markup (cr, *this, d.label, fonts[d.font], d.x, d.y, fg);
 		}
-		/* the reference in the middle */
-		Box mid;
-		mid.w = 52;
-		mid.h = 18;
-		mid.x = cx - mid.w / 2;
-		mid.y = cy - mid.h / 2;
-		mid.c = ref;
-		draw_box (cr, mid, -2, false);
 		cairo_destroy (cr);
 		return true;
-	}
-
-	void draw_box (cairo_t* cr, Box const& b, int lvl, bool hover)
-	{
-		rounded (cr, b.x, b.y, b.w, b.h, 2);
-		set_rgb (cr, lvl == -2 ? 0x5d7fa8 : (lvl == -1 ? 0x4f6f96 : (hover ? 0x575b62 : 0x45484e)));
-		cairo_fill_preserve (cr);
-		set_rgb (cr, 0x7a7f87, 0.8);
-		cairo_set_line_width (cr, 1);
-		cairo_stroke (cr);
-		markup (cr, *this, chord_markup (b.c, b.spelling), "Sans Bold 8", b.x + b.w / 2, b.y + b.h / 2, 0xffffff);
-		/* the triangle: how well it follows; the degree in the key next to it */
-		const double tx = b.x + b.w / 2, ty = b.y + b.h + 1;
-		cairo_move_to (cr, tx - 4, ty);
-		cairo_line_to (cr, tx + 4, ty);
-		cairo_line_to (cr, tx, ty + 5);
-		cairo_close_path (cr);
-		set_rgb (cr, lvl == -2 || lvl == -1 ? 0x4a90e2 : (fit_colour (lvl) ? fit_colour (lvl) : 0x6c7179));
-		cairo_fill (cr);
-		std::string const deg = degree (b.c);
-		if (!deg.empty () && deg[0] != 'b' && deg[0] != '#') {
-			text (cr, *this, deg, "Sans 7", tx + 6, ty + 3, 0xd8dce2, 0.0);
-		}
 	}
 
 	bool on_button_press_event (GdkEventButton* ev)
@@ -678,9 +678,9 @@ protected:
 		if (ev->button != 1 || ev->type != GDK_BUTTON_PRESS) {
 			return false;
 		}
-		_press = box_at (ev->x, ev->y);
+		_press = dot_at (ev->x, ev->y);
 		if (_press >= 0) {
-			_pressed = _boxes[_press].c;
+			_pressed = _dots[_press].c;
 			_o.play_chord (_pressed);
 		}
 		return false;
@@ -691,8 +691,8 @@ protected:
 		if (ev->button == 1) {
 			_o.silence ();
 			if (_press >= 0) {
-				/* the circle turns to the chord on release, so a drag still takes the pressed one */
-				_o.set_last (_pressed);
+				/* a click (no drag) puts the chord on the selected pad */
+				_o.circle_picked (_pressed);
 			}
 			_press = -1;
 		}
@@ -701,7 +701,7 @@ protected:
 
 	bool on_motion_notify_event (GdkEventMotion* ev)
 	{
-		const int h = box_at (ev->x, ev->y);
+		const int h = dot_at (ev->x, ev->y);
 		if (h != _hover) {
 			_hover = h;
 			queue_draw ();
@@ -719,6 +719,7 @@ protected:
 	void on_drag_begin (Glib::RefPtr<Gdk::DragContext> const& ctx)
 	{
 		_o.silence ();
+		_press = -1; /* dragged, not clicked */
 		Gtk::DrawingArea::on_drag_begin (ctx);
 	}
 
@@ -738,6 +739,36 @@ private:
 	int        _hover;
 	int        _press;
 	Chord      _pressed;
+};
+
+/* a rounded panel behind its children (the cards of the chord editor) */
+class ChordPads::Card : public Gtk::VBox
+{
+public:
+	Card (std::string const& title)
+	{
+		set_spacing (sc (12));
+		set_border_width (sc (14));
+		Gtk::Label* l = manage (new Gtk::Label ());
+		l->set_markup ("<span weight='bold' foreground='#ffffff'>" + Glib::Markup::escape_text (title) + "</span>");
+		l->set_alignment (0.0, 0.5);
+		pack_start (*l, false, false);
+	}
+
+protected:
+	bool on_expose_event (GdkEventExpose* ev)
+	{
+		cairo_t*              cr = gdk_cairo_create (get_window ()->gobj ());
+		Gtk::Allocation const a  = get_allocation ();
+		rounded (cr, a.get_x () + 0.5, a.get_y () + 0.5, a.get_width () - 1, a.get_height () - 1, sc (10));
+		set_rgb (cr, 0x24272c);
+		cairo_fill_preserve (cr);
+		set_rgb (cr, 0x33363c);
+		cairo_set_line_width (cr, 1);
+		cairo_stroke (cr);
+		cairo_destroy (cr);
+		return Gtk::VBox::on_expose_event (ev);
+	}
 };
 
 /* ------------------------------------------------------------------------------------------------------ */
@@ -785,22 +816,60 @@ ChordPads::ChordPads ()
 	, _has_last (false)
 	, _grid (manage (new PadGrid (*this)))
 	, _circle (manage (new Circle (*this)))
-	, _root_picker (manage (new KeyPicker (blue)))
-	, _bass_picker (manage (new KeyPicker (orange)))
 	, _chord_keys (manage (new ChordKeys ()))
-	, _fill_button (_("Fill Pads"))
-	, _edit_button (_("Edit Chord"))
-	, _editor_window (0)
-	, _no_bass_button (_("None"))
+	, _fill_button (_("Fill Pads from Key"))
+	, _edit_button (_("Edit this chord"))
+	, _tab_pads (_("Chord Pads"))
+	, _tab_edit (_("Edit Chord"))
+	, _no_bass_button (_("No extra bass note"))
 	, _oct_down ("−")
 	, _oct_up ("+")
 	, _insert_button (_("Insert at Playhead"))
 {
-	/* top: the key and how to use the pads */
+	/* ---- header: the selected chord, its length and Insert at Playhead (both tabs) ---- */
+	Gtk::HBox* head = manage (new Gtk::HBox ());
+	head->set_spacing (sc (16));
+	_title.set_alignment (0.0, 0.5);
+	_notes_label.set_alignment (0.0, 0.5);
+	head->pack_start (_title, false, false);
+	head->pack_start (_notes_label, false, false);
+
+	Gtk::HBox* lens = manage (new Gtk::HBox (true, 0));
+	for (int i = 0; i < n_lengths; ++i) {
+		ArdourButton* b = small_button (lengths[i].label, 44);
+		ArdourWidgets::set_tooltip (*b, _("Length of a written chord"));
+		b->signal_clicked.connect ([this, i] () {
+			_len = i;
+			update ();
+		});
+		lens->pack_start (*b, true, true);
+		_length_buttons.push_back (b);
+	}
+	_insert_button.set_name ("generic button");
+	_insert_button.set_corner_radius (4);
+	_insert_button.set_size_request (-1, sc (32));
+	ArdourWidgets::set_tooltip (_insert_button, _("Write the selected chord at the playhead"));
+	_insert_button.signal_clicked.connect ([this] () { InsertRequested (_sel); });
+	head->pack_end (_insert_button, false, false);
+	head->pack_end (*lens, false, false);
+	head->pack_end (*header (_("Length"), 0.5), false, false);
+
+	/* ---- the two tabs ---- */
+	Gtk::HBox* tabs = manage (new Gtk::HBox ());
+	tabs->set_spacing (2);
+	for (ArdourButton* b : { &_tab_pads, &_tab_edit }) {
+		b->set_name ("tab button");
+		b->set_corner_radius (3);
+		b->set_size_request (sc (120), sc (28));
+		tabs->pack_start (*b, false, false);
+	}
+	_tab_pads.signal_clicked.connect ([this] () { show_tab (0); });
+	_tab_edit.signal_clicked.connect ([this] () { show_tab (1); });
+
+	/* ---- tab 1: the pads ---- */
 	Gtk::HBox* top = manage (new Gtk::HBox ());
-	top->set_spacing (4);
-	Gtk::Label* kl = manage (new Gtk::Label (_("Key")));
-	top->pack_start (*kl, false, false, 2);
+	top->set_spacing (sc (8));
+	top->pack_start (*header (_("Key"), 0.5), false, false);
 	for (int i = 0; i < 12; ++i) {
 		_key_dropdown.add_menu_elem (Gtk::Menu_Helpers::MenuElem (key_menu_names[i], [this, i] () {
 			_key_root = i;
@@ -809,8 +878,9 @@ ChordPads::ChordPads ()
 		}));
 	}
 	_key_dropdown.set_name ("generic button");
-	_key_dropdown.set_size_request (52, -1);
+	_key_dropdown.set_size_request (sc (56), -1);
 	top->pack_start (_key_dropdown, false, false);
+	top->pack_start (*header (_("Scale"), 0.5), false, false);
 	for (int i = 0; i < n_scales; ++i) {
 		if (!scales[i].name[0]) {
 			_scale_dropdown.add_separator ();
@@ -823,181 +893,277 @@ ChordPads::ChordPads ()
 		}));
 	}
 	_scale_dropdown.set_name ("generic button");
-	_scale_dropdown.set_size_request (130, -1);
+	_scale_dropdown.set_size_request (sc (150), -1);
 	ArdourWidgets::set_tooltip (_scale_dropdown, _("Scale of the key: picking it puts its chords on the pads, they show their degree in it"));
 	top->pack_start (_scale_dropdown, false, false);
 	_fill_button.set_name ("generic button");
-	_fill_button.set_corner_radius (2);
-	ArdourWidgets::set_tooltip (_fill_button, _("Put the chords of the scale on the pads: a triad on each of its seven degrees, and the seventh chord on the fifth degree"));
+	_fill_button.set_corner_radius (4);
+	ArdourWidgets::set_tooltip (_fill_button, _("Put the chords of the key back on the pads: triads in the lower row, seventh chords above"));
 	_fill_button.signal_clicked.connect (sigc::mem_fun (*this, &ChordPads::fill_from_key));
-	(void) _fill_button; /* the pads are filled when the key or the scale is picked */
-	_edit_button.set_name ("generic button");
-	_edit_button.set_corner_radius (2);
-	ArdourWidgets::set_tooltip (_edit_button, _("Show the chord editor of the selected pad: root, type, tension, bass, voicing"));
-	_edit_button.signal_clicked.connect ([this] () { show_editor (!_edit_button.get_active ()); });
-	top->pack_start (_edit_button, false, false, 4);
-	_insert_button.set_name ("generic button");
-	_insert_button.set_corner_radius (2);
-	ArdourWidgets::set_tooltip (_insert_button, _("Write the selected chord at the playhead"));
-	_insert_button.signal_clicked.connect ([this] () { InsertRequested (_sel); });
-	top->pack_start (_insert_button, false, false);
+	top->pack_start (_fill_button, false, false, sc (4));
 	Gtk::Label* hint = manage (new Gtk::Label ());
-	hint->set_markup (std::string ("<span foreground='#b4bbc4'>")
-	                  + _("Hold a pad to hear it · drag it onto the notes to write it, or a chord of the circle onto a pad") + "</span>");
-	top->pack_end (*hint, false, false, 4);
+	hint->set_markup (std::string ("<span foreground='#8d95a0'>")
+	                  + _("Click: hear and select  ·  double-click: add after the last chord  ·  drag into the chord row") + "</span>");
+	hint->set_ellipsize (Pango::ELLIPSIZE_END);
+	hint->set_alignment (1.0, 0.5);
+	top->pack_end (*hint, true, true);
+	ArdourWidgets::set_tooltip (*_grid, _("Hold a pad to hear the chord, double-click to add it after the last chord, drag it into the chord row"));
 
-	/* left: the pads and the notes of the selected one */
+	Gtk::HBox* bar = manage (new Gtk::HBox ());
+	bar->set_spacing (sc (16));
+	_sel_label.set_alignment (0.0, 0.5);
+	bar->pack_start (_sel_label, false, false);
+	Gtk::Label* legend = manage (new Gtk::Label ());
+	legend->set_markup (std::string ("<span foreground='#c9ced5'><span foreground='#34b360'>▬</span> ") + _("fits best")
+	                    + "   <span foreground='#d2b33a'>▬</span> " + _("good")
+	                    + "   <span foreground='#d77a34'>▬</span> " + _("possible") + "</span>");
+	bar->pack_start (*legend, false, false);
+	_edit_button.set_name ("generic button");
+	_edit_button.set_corner_radius (4);
+	ArdourWidgets::set_tooltip (_edit_button, _("Change the chord of the selected pad: root, quality, added notes, bass, voicing"));
+	_edit_button.signal_clicked.connect ([this] () { show_tab (1); });
+	bar->pack_end (_edit_button, false, false);
+
+	_pads_page.set_spacing (sc (10));
+	_pads_page.pack_start (*top, false, false);
+	_pads_page.pack_start (*_grid, true, true);
+	_pads_page.pack_start (*bar, false, false);
+
+	/* ---- tab 2: the chord editor of the selected pad ---- */
 	Gtk::VBox* left = manage (new Gtk::VBox ());
-	left->set_spacing (4);
-	left->pack_start (*_grid, true, true);
+	left->set_spacing (sc (6));
 	left->pack_start (*_chord_keys, false, false);
-	ArdourWidgets::set_tooltip (*_grid, _("Hold a pad to hear the chord; drag it onto the notes to write it there"));
+	_chord_keys->Pressed.connect ([this] () { audition (_sel, 8000); });
+	_chord_keys->Released.connect (sigc::mem_fun (*this, &ChordPads::silence));
+	_chord_keys->DoubleClicked.connect ([this] () { silence (); AppendRequested (_sel); });
+	ArdourWidgets::set_tooltip (*_chord_keys, _("Click to hear the chord, double-click to add it after the last chord"));
+	Gtk::Label* khint = manage (new Gtk::Label ());
+	khint->set_markup (std::string ("<span foreground='#8d95a0'>")
+	                   + _("Click the keyboard to hear the chord  ·  double-click adds it after the last chord") + "</span>");
+	khint->set_alignment (0.0, 0.5);
+	left->pack_start (*khint, false, false);
 
-	/* right: the chord editor of the selected pad */
-	Gtk::VBox* right = manage (new Gtk::VBox ());
-	right->set_spacing (4);
-	Gtk::HBox* cols = manage (new Gtk::HBox ());
-	cols->set_spacing (12);
+	Gtk::HBox* cards = manage (new Gtk::HBox ());
+	cards->set_spacing (sc (14));
 
-	Gtk::VBox* c = manage (new Gtk::VBox ());
-	c->set_spacing (2);
-	c->pack_start (*header (_("Root")), false, false);
-	c->pack_start (*_root_picker, false, false);
-	_root_picker->Picked.connect ([this] (int pc) { edit (0, pc); });
-	cols->pack_start (*c, false, false);
-
-	c = manage (new Gtk::VBox ());
-	c->set_spacing (2);
-	c->pack_start (*header (_("Type")), false, false);
-	Gtk::Table* t = manage (new Gtk::Table (4, 2, true));
-	t->set_spacings (2);
-	for (int i = 0; i < n_types; ++i) {
-		ArdourButton* b = small_button (types[i].label, 44);
-		ArdourWidgets::set_tooltip (*b, _(types[i].tip));
-		b->signal_clicked.connect ([this, i] () { edit (1, i); });
-		t->attach (*b, i % 2, i % 2 + 1, i / 2, i / 2 + 1, Gtk::FILL, Gtk::SHRINK);
-		_type_buttons.push_back (b);
-	}
-	c->pack_start (*t, false, false);
-	cols->pack_start (*c, false, false);
-
-	c = manage (new Gtk::VBox ());
-	c->set_spacing (2);
-	c->pack_start (*header (_("Tension")), false, false);
-	t = manage (new Gtk::Table (5, 3, true));
-	t->set_spacings (2);
-	for (int i = 0; i < n_tensions; ++i) {
-		ArdourButton* b = small_button (tensions[i].label, 44);
-		if (i == 0) {
-			ArdourWidgets::set_tooltip (*b, _("No added notes"));
-		}
-		b->signal_clicked.connect ([this, i] () { edit (2, i); });
-		t->attach (*b, i % 3, i % 3 + 1, i / 3, i / 3 + 1, Gtk::FILL, Gtk::SHRINK);
-		_tension_buttons.push_back (b);
-	}
-	c->pack_start (*t, false, false);
-	cols->pack_start (*c, false, false);
-
-	c = manage (new Gtk::VBox ());
-	c->set_spacing (2);
-	c->pack_start (*header (_("Bass")), false, false);
-	c->pack_start (*_bass_picker, false, false);
-	_bass_picker->Picked.connect ([this] (int pc) { edit (3, pc); });
-	_no_bass_button.set_name ("tab button");
-	_no_bass_button.set_corner_radius (2);
-	ArdourWidgets::set_tooltip (_no_bass_button, _("No separate bass note (the chord's own lowest note is the bass)"));
-	_no_bass_button.signal_clicked.connect ([this] () { edit (3, -1); });
-	c->pack_start (_no_bass_button, false, false);
-	cols->pack_start (*c, false, false);
-	right->pack_start (*cols, false, false);
-
-	/* voicing, octave, length, insert */
-	Gtk::HBox* bottom = manage (new Gtk::HBox ());
-	bottom->set_spacing (2);
-	bottom->pack_start (*header (_("Voicing"), 0.5), false, false, 2);
+	/* card: the chord */
+	Card* cc = manage (new Card (_("Chord")));
 	{
+		Gtk::VBox* g = manage (new Gtk::VBox ());
+		g->set_spacing (sc (4));
+		g->pack_start (*header (_("ROOT")), false, false);
+		Gtk::Table* t = manage (new Gtk::Table (2, 6, true));
+		t->set_spacings (sc (4));
+		for (int i = 0; i < 12; ++i) {
+			ArdourButton* b = small_button (pc_name (i), 40);
+			b->signal_clicked.connect ([this, i] () { edit (0, i); });
+			t->attach (*b, i % 6, i % 6 + 1, i / 6, i / 6 + 1, Gtk::FILL | Gtk::EXPAND, Gtk::SHRINK);
+			_root_buttons.push_back (b);
+		}
+		g->pack_start (*t, false, false);
+		cc->pack_start (*g, false, false);
+
+		g = manage (new Gtk::VBox ());
+		g->set_spacing (sc (4));
+		g->pack_start (*header (_("QUALITY")), false, false);
+		Gtk::HBox* row = manage (new Gtk::HBox (true, 0));
+		for (int i = 0; i < n_types; ++i) {
+			ArdourButton* b = small_button (types[i].label, 44);
+			ArdourWidgets::set_tooltip (*b, _(types[i].tip));
+			b->signal_clicked.connect ([this, i] () { edit (1, i); });
+			row->pack_start (*b, true, true);
+			_type_buttons.push_back (b);
+		}
+		g->pack_start (*row, false, false);
+		cc->pack_start (*g, false, false);
+
+		g = manage (new Gtk::VBox ());
+		g->set_spacing (sc (4));
+		g->pack_start (*header (_("ADDED NOTES")), false, false);
+		_tension_buttons.assign (n_tensions, nullptr);
+		static const struct { const char* label; int t[4]; } groups[] = {
+			{ N_("Plain"),       { 0, -1, -1, -1 } },
+			{ N_("6th / 7th"),   { 1, 2, 3, 4 } },
+			{ N_("9th"),         { 5, 6, 7, 14 } },
+			{ N_("11th / 13th"), { 8, 9, -1, -1 } },
+			{ N_("Altered"),     { 10, 11, 12, 13 } },
+		};
+		Gtk::Table* t2 = manage (new Gtk::Table (5, 5, false));
+		t2->set_spacings (sc (4));
+		for (int r = 0; r < 5; ++r) {
+			Gtk::Label* l = manage (new Gtk::Label ());
+			l->set_markup (std::string ("<span foreground='#9aa3ad'>") + _(groups[r].label) + "</span>");
+			l->set_alignment (0.0, 0.5);
+			l->set_size_request (sc (84), -1);
+			t2->attach (*l, 0, 1, r, r + 1, Gtk::FILL, Gtk::SHRINK);
+			for (int k = 0; k < 4; ++k) {
+				const int i = groups[r].t[k];
+				if (i < 0 || i >= n_tensions) {
+					continue;
+				}
+				ArdourButton* b = small_button (i == 0 ? std::string (_("None")) : std::string (tensions[i].label), 52);
+				if (i == 0) {
+					ArdourWidgets::set_tooltip (*b, _("No added notes"));
+				}
+				b->signal_clicked.connect ([this, i] () { edit (2, i); });
+				t2->attach (*b, k + 1, k + 2, r, r + 1, Gtk::FILL | Gtk::EXPAND, Gtk::SHRINK);
+				_tension_buttons[i] = b;
+			}
+		}
+		g->pack_start (*t2, false, false);
+		cc->pack_start (*g, false, false);
+	}
+	cards->pack_start (*cc, true, true);
+
+	/* card: bass and voicing */
+	Card* bc = manage (new Card (_("Bass & voicing")));
+	{
+		Gtk::VBox* g = manage (new Gtk::VBox ());
+		g->set_spacing (sc (4));
+		g->pack_start (*header (_("BASS NOTE")), false, false);
+		Gtk::Table* t = manage (new Gtk::Table (2, 6, true));
+		t->set_spacings (sc (4));
+		for (int i = 0; i < 12; ++i) {
+			ArdourButton* b = small_button (pc_name (i), 40);
+			b->signal_clicked.connect ([this, i] () { edit (3, i); });
+			t->attach (*b, i % 6, i % 6 + 1, i / 6, i / 6 + 1, Gtk::FILL | Gtk::EXPAND, Gtk::SHRINK);
+			_bass_buttons.push_back (b);
+		}
+		g->pack_start (*t, false, false);
+		_no_bass_button.set_name ("tab button");
+		_no_bass_button.set_corner_radius (3);
+		_no_bass_button.set_size_request (-1, sc (28));
+		ArdourWidgets::set_tooltip (_no_bass_button, _("No separate bass note (the chord's own lowest note is the bass)"));
+		_no_bass_button.signal_clicked.connect ([this] () { edit (3, -1); });
+		g->pack_start (_no_bass_button, false, false);
+		bc->pack_start (*g, false, false);
+
+		g = manage (new Gtk::VBox ());
+		g->set_spacing (sc (4));
+		g->pack_start (*header (_("INVERSION")), false, false);
+		Gtk::HBox* row = manage (new Gtk::HBox (true, 0));
 		const char* inv[] = { _("Root"), _("1st"), _("2nd"), _("3rd") };
 		const char* tip[] = { _("Root position"), _("First inversion: the lowest note goes up an octave"),
 		                      _("Second inversion"), _("Third inversion (chords with four or more notes)") };
 		for (int i = 0; i < 4; ++i) {
-			ArdourButton* b = small_button (inv[i], 38);
+			ArdourButton* b = small_button (inv[i], 44);
 			ArdourWidgets::set_tooltip (*b, tip[i]);
 			b->signal_clicked.connect ([this, i] () { edit (4, i); });
-			bottom->pack_start (*b, false, false);
+			row->pack_start (*b, true, true);
 			_inversion_buttons.push_back (b);
 		}
-	}
-	bottom->pack_start (*header (_("Octave"), 0.5), false, false, 6);
-	for (ArdourButton* b : { &_oct_down, &_oct_up }) {
-		b->set_name ("tab button");
-		b->set_corner_radius (2);
-		b->set_size_request (24, -1);
-	}
-	_oct_down.signal_clicked.connect ([this] () { edit (5, -1); });
-	_oct_up.signal_clicked.connect ([this] () { edit (5, 1); });
-	_oct_label.set_size_request (22, -1);
-	bottom->pack_start (_oct_down, false, false);
-	bottom->pack_start (_oct_label, false, false);
-	bottom->pack_start (_oct_up, false, false);
-	bottom->pack_start (*header (_("Length"), 0.5), false, false, 6);
-	for (int i = 0; i < n_lengths; ++i) {
-		ArdourButton* b = small_button (lengths[i].label, 34);
-		ArdourWidgets::set_tooltip (*b, _("Length of the written chord"));
-		b->signal_clicked.connect ([this, i] () {
-			_len = i;
-			update ();
-		});
-		bottom->pack_start (*b, false, false);
-		_length_buttons.push_back (b);
-	}
-	right->pack_start (*bottom, false, false);
+		g->pack_start (*row, false, false);
+		bc->pack_start (*g, false, false);
 
-	Gtk::HBox* main = manage (new Gtk::HBox ());
-	main->set_spacing (14);
-	main->pack_start (*left, true, true);
+		g = manage (new Gtk::VBox ());
+		g->set_spacing (sc (4));
+		g->pack_start (*header (_("OCTAVE")), false, false);
+		row = manage (new Gtk::HBox ());
+		row->set_spacing (sc (6));
+		for (ArdourButton* b : { &_oct_down, &_oct_up }) {
+			b->set_name ("tab button");
+			b->set_corner_radius (3);
+			b->set_size_request (sc (36), sc (28));
+		}
+		_oct_down.signal_clicked.connect ([this] () { edit (5, -1); });
+		_oct_up.signal_clicked.connect ([this] () { edit (5, 1); });
+		_oct_label.set_size_request (sc (36), -1);
+		row->pack_start (_oct_down, false, false);
+		row->pack_start (_oct_label, false, false);
+		row->pack_start (_oct_up, false, false);
+		g->pack_start (*row, false, false);
+		bc->pack_start (*g, false, false);
+	}
+	bc->set_size_request (sc (320), -1);
+	cards->pack_start (*bc, false, false);
+	left->pack_start (*cards, false, false, sc (8));
+
+	/* card: the circle of fifths */
+	Card* fc = manage (new Card (_("Circle of fifths")));
 	{
-		Gtk::VBox* cv = manage (new Gtk::VBox ());
-		cv->set_spacing (2);
-		Gtk::Label* ct = manage (new Gtk::Label ());
-		ct->set_markup (std::string ("<span weight='bold' foreground='#d8dce2'>") + _("Circle of Fifths") + "</span>");
-		cv->pack_start (*ct, false, false);
-		cv->pack_start (*_circle, true, true);
-		Gtk::Label* legend = manage (new Gtk::Label ());
-		legend->set_markup (std::string ("<span size='small'><span foreground='#34b360'>\u25cf</span> ") + _("best")
-		                    + "  <span foreground='#d2b33a'>\u25cf</span> " + _("good")
-		                    + "  <span foreground='#d77a34'>\u25cf</span> " + _("possible") + "</span>");
-		cv->pack_start (*legend, false, false);
-		ArdourWidgets::set_tooltip (*_circle, _("Circle of fifths: majors outside, their relative minors and the diminished chords inside. "
-		                                        "Click to hear a chord, drag it onto a pad or into the notes. The colours show what "
-		                                        "follows the chord heard last best: neighbours on the circle (IV, V and the relatives), "
-		                                        "then two and three steps away. The white edge is the key of the pads."));
-		main->pack_start (*cv, false, false);
+		fc->pack_start (*_circle, true, true);
+		Gtk::Label* lg = manage (new Gtk::Label ());
+		lg->set_markup (std::string ("<span foreground='#c9ced5'><span foreground='#4a90e2'>●</span> ") + _("now")
+		                + "   <span foreground='#34b360'>●</span> " + _("fits best")
+		                + "   <span foreground='#d2b33a'>●</span> " + _("good")
+		                + "   <span foreground='#d77a34'>●</span> " + _("possible") + "</span>");
+		fc->pack_start (*lg, false, false);
+		Gtk::Label* ex = manage (new Gtk::Label ());
+		ex->set_markup (std::string ("<span foreground='#8d95a0'>")
+		                + _("Outer ring major, middle minor, inner diminished. Colours show what fits after the current chord. "
+		                    "Click to pick and hear, drag onto a pad or the chord row.") + "</span>");
+		ex->set_line_wrap (true);
+		ex->set_justify (Gtk::JUSTIFY_CENTER);
+		ex->set_size_request (sc (300), -1);
+		fc->pack_start (*ex, false, false);
 	}
 
-	/* the chord editor, shown on demand in a small window of its own */
-	_editor_box.pack_start (*right, false, false);
-	_editor_box.set_border_width (8);
-	_editor_box.show_all ();
+	Gtk::HBox* edit_row = manage (new Gtk::HBox ());
+	edit_row->set_spacing (sc (16));
+	edit_row->pack_start (*left, true, true);
+	edit_row->pack_start (*fc, false, false);
+	_edit_page.pack_start (*edit_row, true, true);
 
-	pack_start (*top, false, false);
-	pack_start (*main, true, true);
-	set_spacing (4);
-	set_border_width (4);
+	/* the pages scroll when the bottom pane is low */
+	for (Gtk::ScrolledWindow* s : { &_pads_scroller, &_edit_scroller }) {
+		s->set_policy (Gtk::POLICY_AUTOMATIC, Gtk::POLICY_AUTOMATIC);
+		s->set_shadow_type (Gtk::SHADOW_NONE);
+	}
+	_pads_page.set_border_width (sc (4));
+	_edit_page.set_border_width (sc (4));
+	_pads_scroller.add (_pads_page);
+	_edit_scroller.add (_edit_page);
+
+	Gtk::HBox* tabrow = manage (new Gtk::HBox ());
+	tabrow->pack_start (*tabs, false, false);
+
+	pack_start (*head, false, false);
+	pack_start (*tabrow, false, false);
+	pack_start (_pads_scroller, true, true);
+	pack_start (_edit_scroller, true, true);
+	set_spacing (sc (8));
+	set_border_width (sc (6));
 	show_all ();
 	if ((int) _pads.size () != n_pads) {
 		fill_from_key (); /* the first time: the chords of C major */
 	} else {
 		update ();
 	}
+	show_tab (0);
 }
 
 ChordPads::~ChordPads ()
 {
 	silence ();
-	if (_editor_window) {
-		_editor_window->remove ();
-		delete _editor_window;
+}
+
+void
+ChordPads::show_tab (int t)
+{
+	_tab = t;
+	_tab_pads.set_active (t == 0);
+	_tab_edit.set_active (t == 1);
+	if (t == 0) {
+		_edit_scroller.hide ();
+		_pads_scroller.show ();
+	} else {
+		_pads_scroller.hide ();
+		_edit_scroller.show ();
 	}
+}
+
+void
+ChordPads::circle_picked (Chord const& c)
+{
+	Chord& p    = _pads[_sel];
+	p.root      = c.root;
+	p.type      = c.type;
+	p.tension   = c.tension;
+	p.bass      = -1;
+	p.inversion = 0;
+	p.octave    = c.octave;
+	set_last (p);
+	update ();
 }
 
 void
@@ -1236,49 +1402,25 @@ ChordPads::fill_from_key ()
 }
 
 void
-ChordPads::show_editor (bool yn)
-{
-	_edit_button.set_active (yn);
-	if (!yn) {
-		if (_editor_window) {
-			_editor_window->hide ();
-		}
-		return;
-	}
-	if (!_editor_window) {
-		_editor_window = new ArdourWindow (_("Chord Editor"));
-		_editor_window->add (_editor_box);
-		_editor_window->set_resizable (false);
-		_editor_window->signal_hide ().connect ([this] () { _edit_button.set_active (false); });
-		/* closing the window only hides it (it is reused) */
-		_editor_window->signal_delete_event ().connect ([this] (GdkEventAny*) { _editor_window->hide (); return true; }, false);
-	}
-	if (Gtk::Window* top = dynamic_cast<Gtk::Window*> (get_toplevel ())) {
-		_editor_window->set_transient_for (*top);
-	}
-	if (!_editor_window->get_visible ()) {
-		/* open above the button (over the tracks), so the pads stay visible */
-		int x, y;
-		_edit_button.get_window ()->get_origin (x, y);
-		Gtk::Allocation const a   = _edit_button.get_allocation ();
-		Gtk::Requisition const r  = _editor_window->size_request ();
-		_editor_window->move (x + a.get_x (), std::max (0, y + a.get_y () - r.height - 40)); /* 40: title bar */
-	}
-	_editor_window->present ();
-}
-
-void
 ChordPads::update ()
 {
 	Chord const& c = _pads[_sel];
-	_root_picker->set (c.root);
-	_bass_picker->set (c.bass);
+	for (int i = 0; i < (int) _root_buttons.size (); ++i) {
+		_root_buttons[i]->set_text (signs (pc_name (i)));
+		_root_buttons[i]->set_active (i == c.root);
+	}
+	for (int i = 0; i < (int) _bass_buttons.size (); ++i) {
+		_bass_buttons[i]->set_text (signs (pc_name (i)));
+		_bass_buttons[i]->set_active (i == c.bass);
+	}
 	_no_bass_button.set_active (c.bass < 0);
 	for (int i = 0; i < (int) _type_buttons.size (); ++i) {
 		_type_buttons[i]->set_active (i == c.type);
 	}
 	for (int i = 0; i < (int) _tension_buttons.size (); ++i) {
-		_tension_buttons[i]->set_active (i == c.tension);
+		if (_tension_buttons[i]) {
+			_tension_buttons[i]->set_active (i == c.tension);
+		}
 	}
 	for (int i = 0; i < (int) _inversion_buttons.size (); ++i) {
 		_inversion_buttons[i]->set_active (i == c.inversion);
@@ -1289,7 +1431,20 @@ ChordPads::update ()
 	_oct_label.set_text (c.octave > 0 ? "+" + std::to_string (c.octave) : std::to_string (c.octave));
 	_key_dropdown.set_text (pc_name (_key_root));
 	_scale_dropdown.set_text (_(scales[_scale].name));
-	_chord_keys->set (chord_pitches (c), c.bass >= 0);
+
+	/* the header: the chord big, its notes beside it */
+	std::vector<int> const p = chord_pitches (c);
+	_title.set_markup ("<span size='xx-large' weight='bold' foreground='#ffffff'>" + chord_markup (c) + "</span>");
+	std::string nn;
+	for (size_t i = 0; i < p.size (); ++i) {
+		nn += (i ? "  ·  " : "") + signs (pc_name (p[i] % 12)) + std::to_string (p[i] / 12 - 1);
+	}
+	_notes_label.set_markup ("<span foreground='#c9ced5'>" + nn + "</span>\n<span size='small' foreground='#8d95a0'>"
+	                         + string_compose (_("%1 notes"), p.size ()) + "</span>");
+	_sel_label.set_markup (std::string ("<span foreground='#c9ced5'>") + _("Selected pad:") + " <b><span foreground='#ffffff'>"
+	                       + chord_markup (c) + "</span></b></span>");
+
+	_chord_keys->set (p, c.bass >= 0);
 	_grid->queue_draw ();
 	_circle->queue_draw ();
 }

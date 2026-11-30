@@ -81,9 +81,10 @@ ChordEditorPanel::ChordEditorPanel ()
 	_lane.set_history (&PublicEditor::instance ().history ());
 	_lane_scroller.set_policy (Gtk::POLICY_AUTOMATIC, Gtk::POLICY_NEVER);
 	_lane_scroller.add (_lane);
-	_lane_scroller.set_size_request (-1, ChordLane::lane_h + 16); /* + the scrollbar */
+	_lane_scroller.set_size_request (-1, ChordLane::lane_h () + 16); /* + the scrollbar */
 
 	_pads.InsertRequested.connect (sigc::mem_fun (*this, &ChordEditorPanel::insert_at_playhead));
+	_pads.AppendRequested.connect ([this] (int pad) { _lane.append_chord (ChordPads::pad (pad), _pads.length ().to_ticks ()); });
 	_pads.KeyChanged.connect (sigc::mem_fun (*this, &ChordEditorPanel::key_changed));
 
 	pack_start (_lane_scroller, false, false);
