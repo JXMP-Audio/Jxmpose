@@ -261,13 +261,15 @@ public:
 		const double gap  = sc (10);
 		const double slot = (get_width () + gap) / 9.5;
 		w = slot - gap;
-		h = (get_height () - gap) / 2.0;
+		/* not taller than wide (a tall window would stretch them), centred in the height */
+		h = std::min ((get_height () - gap) / 2.0, std::max ((double) sc (90), w * 0.8));
+		const double top = std::max (0.0, (get_height () - 2 * h - gap) / 2.0);
 		if (i < 9) {
 			x = i * slot;
-			y = h + gap;
+			y = top + h + gap;
 		} else {
 			x = upper[i - 9] * slot - slot / 2;
-			y = 0;
+			y = top;
 		}
 	}
 

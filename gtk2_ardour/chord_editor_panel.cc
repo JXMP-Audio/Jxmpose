@@ -193,7 +193,7 @@ ChordEditorWindow::ChordEditorWindow ()
 	: ArdourWindow (_("Chord Editor"))
 {
 	const double s = UIConfiguration::instance ().get_ui_scale ();
-	set_default_size ((int) (1320 * s), (int) (900 * s));
+	set_default_size ((int) (1320 * s), (int) (780 * s));
 	add (_panel);
 	_panel.show ();
 }
