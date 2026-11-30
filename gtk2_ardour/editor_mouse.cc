@@ -1976,11 +1976,14 @@ Editor::edit_region (RegionView* rv)
 		return;
 	}
 
-	/* a chord region: the chord editor, in its own window */
+	/* a chord region: its chord editor in the open bottom pane, or in a window of its own */
 	if (MidiRegionView* mrv = dynamic_cast<MidiRegionView*> (rv)) {
 		if (mrv->is_chord_region ()) {
-			ChordEditorWindow::open (_session, std::dynamic_pointer_cast<MidiTrack> (mrv->midi_view ()->track ()),
-			                         std::dynamic_pointer_cast<MidiRegion> (mrv->region ()));
+			/* the bottom pane shows it when it is open (the selection does that), else its own window */
+			if (!att_bottom_visible ()) {
+				ChordEditorWindow::open (_session, std::dynamic_pointer_cast<MidiTrack> (mrv->midi_view ()->track ()),
+				                         std::dynamic_pointer_cast<MidiRegion> (mrv->region ()));
+			}
 			return;
 		}
 	}
