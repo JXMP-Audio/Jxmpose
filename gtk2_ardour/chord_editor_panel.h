@@ -23,6 +23,7 @@
 #include <ytkmm/box.h>
 #include <ytkmm/scrolledwindow.h>
 
+#include "ardour_window.h"
 #include "chord_lane.h"
 #include "chord_pads.h"
 
@@ -61,4 +62,23 @@ private:
 
 	void insert_at_playhead (int pad);
 	void key_changed ();
+};
+
+/** The chord editor in its own window, opened by a double-click on a chord region (one window, it follows
+ *  the region double-clicked last) */
+class ChordEditorWindow : public ArdourWindow
+{
+public:
+	static void open (ARDOUR::Session*, std::shared_ptr<ARDOUR::MidiTrack>, std::shared_ptr<ARDOUR::MidiRegion>);
+
+	bool on_key_press_event (GdkEventKey*);
+	bool on_delete_event (GdkEventAny*);
+
+protected:
+	void session_going_away ();
+
+private:
+	ChordEditorWindow ();
+	ChordEditorPanel          _panel;
+	static ChordEditorWindow* _instance;
 };

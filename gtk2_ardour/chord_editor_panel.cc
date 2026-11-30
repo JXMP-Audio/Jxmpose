@@ -24,12 +24,16 @@
 #include "ardour/midi_track.h"
 #include "ardour/session.h"
 
+#include "pbd/compose.h"
+
+#include "gtkmm2ext/doi.h"
 #include "gtkmm2ext/keyboard.h"
 
 #include "ardour_ui.h"
 #include "chord_editor_panel.h"
 #include "gui_object.h"
 #include "public_editor.h"
+#include "ui_config.h"
 
 #include "pbd/i18n.h"
 
@@ -148,4 +152,65 @@ ChordEditorPanel::handle_key (GdkEventKey* ev)
 		}
 	}
 	return false;
+}
+
+/* ------------------------------------------------------------------------------------------------------ */
+
+ChordEditorWindow* ChordEditorWindow::_instance = 0;
+
+ChordEditorWindow::ChordEditorWindow ()
+	: ArdourWindow (_("Chord Editor"))
+{
+	const double s = UIConfiguration::instance ().get_ui_scale ();
+	set_default_size ((int) (1320 * s), (int) (900 * s));
+	add (_panel);
+	_panel.show ();
+}
+
+void
+ChordEditorWindow::open (Session* s, std::shared_ptr<MidiTrack> track, std::shared_ptr<MidiRegion> region)
+{
+	if (!s || !track || !region) {
+		return;
+	}
+	if (!_instance) {
+		_instance = new ChordEditorWindow ();
+	}
+	if (_instance->session () != s) {
+		_instance->set_session (s);
+		_instance->_panel.set_session (s);
+	}
+	if (_instance->_panel.region () != region) {
+		_instance->_panel.set_region (track, region);
+	}
+	_instance->set_title (string_compose (_("Chord Editor - %1"), region->name ()));
+	_instance->present ();
+}
+
+bool
+ChordEditorWindow::on_key_press_event (GdkEventKey* ev)
+{
+	if (_panel.handle_key (ev)) {
+		return true;
+	}
+	return ARDOUR_UI::instance ()->key_event_handler (ev, this);
+}
+
+bool
+ChordEditorWindow::on_delete_event (GdkEventAny*)
+{
+	hide ();
+	return true;
+}
+
+void
+ChordEditorWindow::session_going_away ()
+{
+	/* the panel holds the region of the closing session: the window goes with it */
+	ArdourWindow::session_going_away ();
+	hide ();
+	if (_instance == this) {
+		_instance = 0;
+	}
+	delete_when_idle (this);
 }

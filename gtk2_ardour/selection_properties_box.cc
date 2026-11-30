@@ -36,7 +36,6 @@
 #include "editor.h"
 #include "midi_region_view.h"
 #include "midi_editor_panel.h"
-#include "chord_editor_panel.h"
 #include "pianoroll.h"
 #include "region_fx_line.h"
 #include "region_fx_properties_box.h"
@@ -61,7 +60,6 @@ SelectionPropertiesBox::SelectionPropertiesBox (DispositionMask mask)
 	, _region_fx_box (nullptr)
 	, _disposition (mask)
 	, _midi_editor (nullptr)
-	, _chord_editor (nullptr)
 	, _midi_editor_mode (MidiEditorPanel::KeyEditor)
 {
 	init ();
@@ -93,7 +91,6 @@ SelectionPropertiesBox::~SelectionPropertiesBox ()
 	delete _region_fx_box;
 	delete _slot_prop_box;
 	delete _midi_editor;
-	delete _chord_editor;
 }
 
 void
@@ -131,9 +128,6 @@ SelectionPropertiesBox::set_session (Session* s)
 
 	if (_midi_editor) {
 		_midi_editor->set_session (_session);
-	}
-	if (_chord_editor) {
-		_chord_editor->set_session (_session);
 	}
 
 	selection_changed();
@@ -175,8 +169,6 @@ SelectionPropertiesBox::delete_region_editor ()
 		_midi_editor_mode = _midi_editor->editor_mode ();
 	}
 	delete _midi_editor;
-	delete _chord_editor;
-	_chord_editor = nullptr;
 	_region_editor = nullptr;
 	_midi_editor = nullptr;
 	_region_fx_box = nullptr;
@@ -310,7 +302,7 @@ SelectionPropertiesBox::selection_changed ()
 		_slot_prop_box->show ();
 		_route_prop_box->hide ();
 		delete_region_editor ();
-	} else if (_region_editor || _midi_editor || _chord_editor) {
+	} else if (_region_editor || _midi_editor) {
 		_slot_prop_box->hide ();
 		_route_prop_box->hide ();
 		_region_editor_box.show ();
@@ -356,27 +348,9 @@ SelectionPropertiesBox::show_similar_midi_regions (RegionSelection& rs)
 		midi_region_views = std::vector<MidiRegionView*> ({ midi_region_views.back() });
 	}
 
-	/* a region of a chord track: the chord editor instead of the MIDI editor */
+	/* a region of a chord track: its chord editor is a window of its own (double-click), nothing here */
 	if (midi_region_views.back ()->is_chord_region ()) {
-		MidiRegionView* mrv = midi_region_views.back ();
-		std::shared_ptr<ARDOUR::MidiTrack> mt = std::dynamic_pointer_cast<ARDOUR::MidiTrack> (mrv->midi_view()->track());
-		std::shared_ptr<MidiRegion> mr = std::dynamic_pointer_cast<MidiRegion>(mrv->region());
-		if (!mt || !mr) {
-			return;
-		}
-		if (!_chord_editor) {
-			_chord_editor = new ChordEditorPanel ();
-			if (_session) {
-				_chord_editor->set_session (_session);
-			}
-		}
-		if (_chord_editor->region () != mr) {
-			_chord_editor->set_region (mt, mr);
-		}
-		if (!_chord_editor->get_parent ()) {
-			_region_editor_box.pack_start (*_chord_editor, true, true);
-		}
-		_chord_editor->show ();
+		delete_region_editor ();
 		return;
 	}
 

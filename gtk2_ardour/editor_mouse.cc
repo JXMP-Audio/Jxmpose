@@ -46,6 +46,8 @@
 
 #include "canvas/canvas.h"
 
+#include "ardour/midi_region.h"
+#include "ardour/midi_track.h"
 #include "ardour/audioplaylist.h"
 #include "ardour/audioregion.h"
 #include "ardour/operations.h"
@@ -65,6 +67,7 @@
 #include "time_axis_view.h"
 #include "audio_time_axis.h"
 #include "audio_region_view.h"
+#include "chord_editor_panel.h"
 #include "midi_region_view.h"
 #include "midi_view.h"
 #include "marker.h"
@@ -1973,19 +1976,11 @@ Editor::edit_region (RegionView* rv)
 		return;
 	}
 
-	/* a chord region: its chord editor lives in the bottom pane only, opened when hidden */
+	/* a chord region: the chord editor, in its own window */
 	if (MidiRegionView* mrv = dynamic_cast<MidiRegionView*> (rv)) {
 		if (mrv->is_chord_region ()) {
-			/* through the action, so the bottom pane button shows it too */
-			if (!att_bottom_visible ()) {
-				Glib::RefPtr<Gtk::Action>       act  = bottom_attachment_button.get_related_action ();
-				Glib::RefPtr<Gtk::ToggleAction> tact = Glib::RefPtr<Gtk::ToggleAction>::cast_dynamic (act);
-				if (tact) {
-					tact->set_active (true);
-				} else {
-					show_att_bottom (true);
-				}
-			}
+			ChordEditorWindow::open (_session, std::dynamic_pointer_cast<MidiTrack> (mrv->midi_view ()->track ()),
+			                         std::dynamic_pointer_cast<MidiRegion> (mrv->region ()));
 			return;
 		}
 	}
