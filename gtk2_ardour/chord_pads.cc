@@ -1124,12 +1124,15 @@ ChordPads::ChordPads ()
 	set_spacing (sc (8));
 	set_border_width (sc (6));
 	show_all ();
+	/* only show_tab () shows a page: a show_all () of the window (opening it) would show both */
+	_pads_scroller.set_no_show_all (true);
+	_edit_scroller.set_no_show_all (true);
 	if ((int) _pads.size () != n_pads) {
 		fill_from_key (); /* the first time: the chords of C major */
 	} else {
 		update ();
 	}
-	show_tab (0);
+	show_tab (0); /* the pads first */
 }
 
 ChordPads::~ChordPads ()
