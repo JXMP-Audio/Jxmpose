@@ -15,8 +15,10 @@ split, trim and mute chord regions as any other region.
 
 ## The chord editor
 
-Click a chord region: the editor's bottom pane shows the **chord row** of the
-region and, under it, the chord editor with two tabs.
+Double-click a chord region: the **Chord Editor** opens in its own window, or
+in the editor's bottom pane when that is open (*View › Show Editor Properties
+Box*; then a click on the region is enough). On top is the **chord row** of
+the region, under it the chord editor with two tabs; it opens on Chord Pads.
 
 At the top of both tabs: the selected chord in big letters with its notes,
 the **Length** of a written chord (1/1 … 1/8) and **Insert at Playhead**.
