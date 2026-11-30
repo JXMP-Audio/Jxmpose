@@ -181,6 +181,7 @@ private:
 	void add_multi_channel_controller_item (Gtk::Menu_Helpers::MenuList& ctl_items, uint16_t channels, int ctl, const std::string& name);
 	void build_controller_menu ();
 	void toggle_restore_pgm_on_load ();
+	void render_chords_to_midi ();
 	void toggle_channel_selector ();
 	void toggle_midnam_selector ();
 	void channel_selector_hidden ();

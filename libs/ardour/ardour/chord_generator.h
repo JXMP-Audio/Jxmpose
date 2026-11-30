@@ -61,6 +61,10 @@ public:
 	/** replace the chord events of a region (the caller wraps it in clear_changes / StatefulDiffCommand for undo) */
 	static void set_region_events (std::shared_ptr<Region>, std::vector<ChordTheory::Event> const&);
 
+	/** a plain MIDI region with the notes of a chord region (same start, length, position and name), in a new
+	 *  MIDI source of the session; null for a region without chords */
+	static std::shared_ptr<Region> render_region (Session&, std::shared_ptr<Region>, uint8_t channel, uint8_t velocity);
+
 	/** rebuild the timeline from the track's playlist now (called on its own on playlist, region and tempo changes) */
 	void rebuild ();
 

@@ -56,6 +56,7 @@
 #include "ardour/midi_patch_manager.h"
 #include "ardour/midi_playlist.h"
 #include "ardour/midi_region.h"
+#include "ardour/chord_generator.h"
 #include "ardour/midi_source.h"
 #include "ardour/midi_track.h"
 #include "ardour/operations.h"
@@ -707,12 +708,52 @@ MidiTimeAxisView::set_layer_display (LayerDisplay d)
 	_stripable->gui_changed ("visible_tracks", (void *) 0); /* EMIT SIGNAL */
 }
 
+/** a new MIDI track under the chord track with the notes of its chords as plain MIDI regions (the same
+ *  instrument, if it has one); the chord track is muted, so the chords do not sound twice */
+void
+MidiTimeAxisView::render_chords_to_midi ()
+{
+	std::shared_ptr<MidiTrack>      ct  = midi_track ();
+	std::shared_ptr<ChordGenerator> gen = ct ? ct->chord_generator () : std::shared_ptr<ChordGenerator> ();
+	if (!gen || !_session) {
+		return;
+	}
+	std::shared_ptr<PluginInfo> instrument;
+	if (std::shared_ptr<PluginInsert> pi = std::dynamic_pointer_cast<PluginInsert> (ct->the_instrument ())) {
+		instrument = pi->plugin ()->get_info ();
+	}
+	ChanCount const midi (DataType::MIDI, 1);
+	std::list<std::shared_ptr<MidiTrack> > made = _session->new_midi_track (
+	        midi, midi, ct->strict_io (), instrument, 0, std::shared_ptr<RouteGroup> (), 1,
+	        string_compose (_("%1 MIDI"), ct->name ()), ct->presentation_info ().order () + 1, Normal, true);
+	if (made.empty ()) {
+		return;
+	}
+	std::shared_ptr<Playlist> to = made.front ()->playlist ();
+	std::shared_ptr<RegionList> rl = ct->playlist ()->region_list ();
+	to->freeze ();
+	for (auto const& r : *rl) {
+		std::shared_ptr<Region> nr = ChordGenerator::render_region (*_session, r, gen->channel (), gen->velocity ());
+		if (nr) {
+			to->add_region (nr, r->position ());
+		}
+	}
+	to->thaw ();
+	ct->mute_control ()->set_value (1.0, Controllable::NoGroup);
+	_session->set_dirty ();
+}
+
 void
 MidiTimeAxisView::append_extra_display_menu_items ()
 {
 	using namespace Menu_Helpers;
 
 	MenuList& items = display_menu->items();
+
+	if (midi_track ()->chord_generator ()) {
+		items.push_back (MenuElem (_("Render Chords to MIDI"), sigc::mem_fun (*this, &MidiTimeAxisView::render_chords_to_midi)));
+		items.push_back (SeparatorElem ());
+	}
 
 	// Note range
 	Menu *range_menu = manage(new Menu);

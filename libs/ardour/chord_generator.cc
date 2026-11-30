@@ -30,6 +30,9 @@
 #include "ardour/buffer_set.h"
 #include "ardour/chord_generator.h"
 #include "ardour/midi_buffer.h"
+#include "ardour/midi_source.h"
+#include "ardour/file_source.h"
+#include "ardour/region_factory.h"
 #include "ardour/playlist.h"
 #include "ardour/region.h"
 #include "ardour/session.h"
@@ -122,6 +125,79 @@ ChordGenerator::set_region_events (std::shared_ptr<Region> r, std::vector<ChordT
 	if (r) {
 		r->set_chords (ChordTheory::events_to_string (ev));
 	}
+}
+
+std::shared_ptr<Region>
+ChordGenerator::render_region (Session& session, std::shared_ptr<Region> r, uint8_t channel, uint8_t velocity)
+{
+	std::vector<ChordTheory::Event> ev = region_events (r);
+	if (ev.empty ()) {
+		return std::shared_ptr<Region> ();
+	}
+	channel  = std::min<uint8_t> (channel, 15);
+	velocity = std::max<uint8_t> (1, std::min<uint8_t> (velocity, 127));
+
+	/* note on/off in source ticks; at the same time the offs come first */
+	struct N {
+		int64_t t;
+		bool    on;
+		uint8_t pitch;
+	};
+	std::vector<N> notes;
+	int64_t        end = r->start ().beats ().to_ticks () + r->length ().beats ().to_ticks ();
+	for (size_t i = 0; i < ev.size (); ++i) {
+		int64_t e = ev[i].start + ev[i].length;
+		if (i + 1 < ev.size ()) {
+			e = std::min (e, ev[i + 1].start); /* a chord ends where the next one starts */
+		}
+		if (e <= ev[i].start) {
+			continue;
+		}
+		for (int p : ChordTheory::chord_pitches (ev[i].chord)) {
+			notes.push_back (N { ev[i].start, true, (uint8_t) p });
+			notes.push_back (N { e, false, (uint8_t) p });
+		}
+		end = std::max (end, e);
+	}
+	std::stable_sort (notes.begin (), notes.end (), [] (N const& a, N const& b) {
+		return a.t < b.t || (a.t == b.t && !a.on && b.on);
+	});
+
+	std::shared_ptr<MidiSource> ms = session.create_midi_source_for_session (r->name ());
+	if (!ms) {
+		return std::shared_ptr<Region> ();
+	}
+	{
+		MidiSource::WriterLock lock (ms->mutex ());
+		ms->mark_streaming_midi_write_started (lock, Sustained);
+		for (N const& n : notes) {
+			uint8_t d[3] = { (uint8_t) ((n.on ? 0x90 : 0x80) | channel), (uint8_t) (n.pitch & 0x7f), (uint8_t) (n.on ? velocity : 0) };
+			ms->append_event_beats (lock, Evoral::Event<Temporal::Beats> (Evoral::MIDI_EVENT, Temporal::Beats::ticks (n.t), 3, d));
+		}
+		ms->mark_streaming_write_completed (lock, timecnt_t (Temporal::Beats::ticks (end)));
+		ms->load_model (lock);
+	}
+
+	SourceList sources;
+	sources.push_back (ms);
+
+	PropertyList plist;
+	plist.add (Properties::start, timepos_t (Temporal::Beats ()));
+	plist.add (Properties::length, timecnt_t (Temporal::Beats::ticks (end)));
+	plist.add (Properties::name, r->name ());
+	plist.add (Properties::whole_file, true);
+	plist.add (Properties::external, false);
+	std::shared_ptr<Region> whole = RegionFactory::create (sources, plist);
+
+	/* the copy in the playlist shows what the chord region shows */
+	PropertyList plist2;
+	plist2.add (Properties::start, r->start ());
+	plist2.add (Properties::length, r->length ());
+	plist2.add (Properties::name, r->name ());
+	plist2.add (Properties::whole_file, false);
+	plist2.add (Properties::muted, r->muted ());
+	plist2.add (Properties::opaque, r->opaque ());
+	return RegionFactory::create (whole, plist2);
 }
 
 /* ---- timeline (outside the process thread) ---- */
