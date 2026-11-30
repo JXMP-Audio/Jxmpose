@@ -375,6 +375,16 @@ private:
 	 * while the route holds a processor lock
 	 */
 	std::atomic<bool> _in_set_owner;
+
+	/* Work handed to the butler (re-activation after kLatencyChanged) can run
+	 * after this instance was removed and deleted. It checks this guard, which
+	 * the destructor clears before anything is torn down. */
+	struct DelegateGuard {
+		DelegateGuard () : alive (true) {}
+		PBD::Mutex lock;
+		bool       alive;
+	};
+	std::shared_ptr<DelegateGuard> _delegate_guard = std::make_shared<DelegateGuard> ();
 };
 
 } // namespace Steinberg

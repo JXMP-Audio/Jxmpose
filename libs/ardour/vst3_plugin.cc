@@ -1445,6 +1445,11 @@ VST3PI::VST3PI (std::shared_ptr<ARDOUR::VST3PluginModule> m, std::string unique_
 
 VST3PI::~VST3PI ()
 {
+	{
+		/* waits for a delegated re-activation that is running right now */
+		PBD::Mutex::Lock lm (_delegate_guard->lock);
+		_delegate_guard->alive = false;
+	}
 	terminate ();
 }
 
@@ -1674,7 +1679,19 @@ VST3PI::restartComponent (int32 flags)
 		 */
 		Stripable* s = dynamic_cast<Stripable*> (_owner);
 		if (s) {
-			s->session ().butler ()->delegate ([this]() { deactivate(); activate (); } );
+			/* the butler runs this later: by then the plugin may have been
+			 * removed from its track and deleted (use after free) */
+			std::shared_ptr<DelegateGuard> guard (_delegate_guard);
+			s->session ().butler ()->delegate ([this, guard] () {
+				PBD::Mutex::Lock lm (guard->lock);
+				if (!guard->alive) {
+					return;
+				}
+				/* the process callback skips the plugin meanwhile (try-lock) */
+				PBD::Mutex::Lock pl (_process_lock);
+				deactivate ();
+				activate ();
+			});
 		}
 	}
 	if (flags & Vst::kIoTitlesChanged) {
