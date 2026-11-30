@@ -26,6 +26,8 @@ the **Length** of a written chord (1/1 … 1/8) and **Insert at Playhead**.
 
 ### Chord Pads
 
+![The chord editor: the chord row, Chord Pads with the coloured bars after C](images/chord-track.png)
+
 Sixteen pads: the lower row with the triads of the key (I, ii, iii …) and two
 colours of the tonic, the upper row with seventh chords. Each pad shows its
 degree.
