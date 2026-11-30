@@ -543,7 +543,7 @@ public:
 	Circle (ChordPads& o) : _o (o), _hover (-1), _press (-1)
 	{
 		add_events (Gdk::BUTTON_PRESS_MASK | Gdk::BUTTON_RELEASE_MASK | Gdk::POINTER_MOTION_MASK | Gdk::LEAVE_NOTIFY_MASK);
-		set_size_request (sc (300), sc (300));
+		set_size_request (sc (360), sc (360));
 		std::vector<Gtk::TargetEntry> targets;
 		targets.push_back (Gtk::TargetEntry (drag_target (), Gtk::TARGET_SAME_APP));
 		drag_source_set (targets, Gdk::BUTTON1_MASK, Gdk::ACTION_COPY);
@@ -618,6 +618,28 @@ protected:
 		return -1;
 	}
 
+	/* a chord name in its dot: the size follows the circle, a long name shrinks to fit */
+	void label (cairo_t* cr, std::string const& m, double px, double max_w, double cx, double cy, uint32_t rgb)
+	{
+		Glib::RefPtr<Pango::Layout> l = create_pango_layout ("");
+		l->set_markup (m);
+		Pango::FontDescription fd ("Sans Bold");
+		fd.set_absolute_size (std::max (6.0, px) * PANGO_SCALE);
+		l->set_font_description (fd);
+		int tw, th;
+		l->get_pixel_size (tw, th);
+		if (tw > max_w && tw > 0) {
+			fd.set_absolute_size (std::max (6.0, px * max_w / tw) * PANGO_SCALE);
+			l->set_font_description (fd);
+			l->get_pixel_size (tw, th);
+		}
+		cairo_new_path (cr);
+		set_rgb (cr, rgb);
+		cairo_move_to (cr, cx - tw / 2.0, cy - th / 2.0);
+		pango_cairo_show_layout (cr, l->gobj ());
+		cairo_new_path (cr);
+	}
+
 	bool on_expose_event (GdkEventExpose*)
 	{
 		layout ();
@@ -629,6 +651,7 @@ protected:
 		static const double   rr[4] = { 168, 119, 76, 42 };
 		static const uint32_t rf[4] = { 0x1b1d20, 0x1f2125, 0x232529, 0x26292e };
 		for (int i = 0; i < 4; ++i) {
+			cairo_new_path (cr);
 			cairo_arc (cr, cx, cy, rr[i] * u, 0, 2 * M_PI);
 			set_rgb (cr, rf[i]);
 			cairo_fill_preserve (cr);
@@ -638,6 +661,7 @@ protected:
 		}
 		set_rgb (cr, 0x34373d);
 		cairo_set_line_width (cr, 1);
+		cairo_new_path (cr);
 		for (int k = 0; k < 12; ++k) {
 			const double a = -M_PI / 2 + (k + 0.5) * M_PI / 6;
 			cairo_move_to (cr, cx + 42 * u * std::cos (a), cy + 42 * u * std::sin (a));
@@ -646,7 +670,6 @@ protected:
 		cairo_stroke (cr);
 
 		const Chord ref = ref_chord ();
-		static const char* fonts[3] = { "Sans Bold 10", "Sans Bold 9", "Sans Bold 8" };
 		for (size_t i = 0; i < _dots.size (); ++i) {
 			Dot const& d    = _dots[i];
 			const bool now  = d.c.root == ref.root && d.c.type == ref.type;
@@ -655,6 +678,8 @@ protected:
 			if ((int) i == _hover && !now) {
 				fill = fit_colour (lvl) ? fill : 0x3a3e45;
 			}
+			/* a fresh path: the text before leaves a current point, the arc would draw a line from there */
+			cairo_new_path (cr);
 			cairo_arc (cr, d.x, d.y, d.r, 0, 2 * M_PI);
 			set_rgb (cr, fill);
 			cairo_fill_preserve (cr);
@@ -667,7 +692,7 @@ protected:
 			}
 			cairo_stroke (cr);
 			const uint32_t fg = now ? 0xffffff : (fit_colour (lvl) ? 0x111214 : 0xc9ced5);
-			markup (cr, *this, d.label, fonts[d.font], d.x, d.y, fg);
+			label (cr, d.label, (d.font == 0 ? 14 : (d.font == 1 ? 12 : 10)) * u, d.r * 2 - 4, d.x, d.y, fg);
 		}
 		cairo_destroy (cr);
 		return true;
@@ -1094,7 +1119,7 @@ ChordPads::ChordPads ()
 		                    "Click to pick and hear, drag onto a pad or the chord row.") + "</span>");
 		ex->set_line_wrap (true);
 		ex->set_justify (Gtk::JUSTIFY_CENTER);
-		ex->set_size_request (sc (300), -1);
+		ex->set_size_request (sc (360), -1);
 		fc->pack_start (*ex, false, false);
 	}
 
