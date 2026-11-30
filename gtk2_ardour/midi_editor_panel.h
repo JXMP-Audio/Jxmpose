@@ -24,6 +24,7 @@
 
 #include <ytkmm/box.h>
 #include <ytkmm/label.h>
+#include <ytkmm/menu.h>
 #include <ytkmm/scrolledwindow.h>
 #include <ytkmm/separator.h>
 
@@ -112,6 +113,12 @@ private:
 	ArdourWidgets::ArdourButton tie_button;
 	ArdourWidgets::ArdourButton triplet_button;
 	ArdourWidgets::ArdourButton quint_button;
+	/* dynamics: pp .. ff, hairpins, the others in a menu */
+	ArdourWidgets::ArdourButton dyn_buttons[6];
+	ArdourWidgets::ArdourButton cresc_button;
+	ArdourWidgets::ArdourButton dim_button;
+	ArdourWidgets::ArdourButton more_dyn_button;
+	Gtk::Menu                   more_dyn_menu;
 
 	/* MuseScore-like status bar under the score: selection info and zoom */
 	Gtk::HBox                   status_bar;

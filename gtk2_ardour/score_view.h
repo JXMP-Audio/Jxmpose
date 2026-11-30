@@ -19,6 +19,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <set>
@@ -120,6 +121,22 @@ public:
 	void rest_or_delete ();               ///< note input: rest at the cursor; else delete the selection
 	void accidental (int alter) { set_accidental (alter); }
 	void tie () { add_tie (); }
+
+	/* dynamics, as in MuseScore: a mark sets the velocity of the notes from
+	 * its chord on up to the next mark (sfz and fp: of its chord only), a
+	 * hairpin changes it smoothly up to the dynamic at its end (or one level
+	 * on). The marks are kept per region; until some are placed the score
+	 * shows the ones the velocities suggest. */
+	enum Dynamic { PPP, PP, P, MP, MF, F, FF, FFF, SFZ, FP, N_DYNAMICS };
+	static uint32_t    dynamic_glyph (Dynamic);
+	static const char* dynamic_text (Dynamic);    ///< "mf"
+	static int         dynamic_velocity (Dynamic);
+	/** at the selected chord, mark or the input cursor (replaces the dynamic there) */
+	void add_dynamic (Dynamic);
+	/** over the selected notes; a selected hairpin turns into the other kind */
+	void add_hairpin (bool cresc);
+	/** the selected dynamic or hairpin goes; @return false if none was selected */
+	bool remove_selected_mark ();
 
 	/* a grid step (16th note) in ticks */
 	static const int64_t grid = 480;
@@ -329,7 +346,7 @@ private:
 	};
 	struct DynMark {
 		int64_t tick;
-		int     level;   ///< 0 pp .. 5 ff
+		int     level;   ///< a Dynamic
 	};
 	struct Hairpin {
 		int64_t start, end;
@@ -341,6 +358,42 @@ private:
 	std::set<NotePtr>     _accents;
 	void analyze_harmony_and_dynamics (std::vector<std::pair<std::pair<int64_t, int64_t>, NotePtr>> const& notes, size_t n_bars);
 	void draw_chord_symbol (Cairo::RefPtr<Cairo::Context>, ChordSym const&, double x, double y, int fifths);
+
+	/* placed dynamics and hairpins (ticks of the region's source, so they
+	 * stay with the notes when the region moves), kept in the GUI state */
+	std::vector<DynMark> _user_dyns;
+	std::vector<Hairpin> _user_pins;
+	bool                 _user_marks; ///< some were placed: they replace the ones read from the velocities
+	PBD::ScopedConnection _marks_connection;
+	std::string marks_key () const;
+	void        load_marks ();
+	int64_t     source_tick (int64_t view_tick) const;
+	int64_t     view_tick (int64_t source_tick) const;
+	/** change the shown marks (view ticks) as one undoable step, with the velocities that follow from them */
+	void edit_marks (std::string const& name, std::function<void (std::vector<DynMark>&, std::vector<Hairpin>&)> const&);
+
+	/** velocity over time: constant after a dynamic, a ramp along a hairpin */
+	struct Knot {
+		int64_t tick;
+		double  vel;   ///< < 0: no dynamic yet
+		bool    ramp;  ///< linear to the next knot
+	};
+	std::vector<Knot> velocity_curve (std::vector<DynMark> const&, std::vector<Hairpin> const&) const;
+	static double     curve_at (std::vector<Knot> const&, int64_t tick);
+	/** the velocity the marks give a note at a tick (view ticks), < 0: none */
+	double            mark_velocity (int64_t tick) const;
+
+	/* a clicked dynamic or hairpin (selected instead of notes) */
+	struct MarkHit {
+		double  x0, y0, x1, y1;
+		bool    pin;
+		int64_t tick;  ///< view ticks (a hairpin's start)
+	};
+	std::vector<MarkHit> _mark_hits;
+	bool                 _mark_sel;
+	bool                 _mark_sel_pin;
+	int64_t              _mark_sel_tick;
+	bool mark_selected (bool pin, int64_t tick) const { return _mark_sel && _mark_sel_pin == pin && _mark_sel_tick == tick; }
 
 	double system_height () const;
 	double staff_y (System const&, int staff) const;

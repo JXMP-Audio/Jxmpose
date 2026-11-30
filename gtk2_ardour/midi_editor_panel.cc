@@ -17,6 +17,7 @@
  */
 
 #include <ydk/gdkkeysyms.h>
+#include <ytkmm/menu_elems.h>
 
 #include "pbd/compose.h"
 
@@ -67,6 +68,12 @@ const NoteGlyph glyph_sharp2  = { 0xE263, 1.10 };
 const NoteGlyph glyph_tie     = { 0, 0 };
 const NoteGlyph glyph_tuplet3 = { 0xE883, 1.10 };
 const NoteGlyph glyph_tuplet5 = { 0xE885, 1.10 };
+const NoteGlyph glyph_cresc   = { 0xE53E, 0.70 }; /* dynamicCrescendoHairpin */
+const NoteGlyph glyph_dim     = { 0xE53F, 0.70 }; /* dynamicDiminuendoHairpin */
+/* pp .. ff */
+const NoteGlyph glyph_dyn[6] = {
+	{ 0xE52B, 0.80 }, { 0xE520, 0.80 }, { 0xE52C, 0.80 }, { 0xE52D, 0.80 }, { 0xE522, 0.80 }, { 0xE52F, 0.80 },
+};
 
 std::string
 glyph_utf8 (uint32_t c)
@@ -97,6 +104,11 @@ render_note_glyph (cairo_t* cr, int w, int h, uint32_t color, void* data)
 	cairo_set_font_size (cr, h * g->size);
 	cairo_text_extents_t te;
 	cairo_text_extents (cr, t.c_str (), &te);
+	if (te.width > w * 0.8) {
+		/* wide glyphs (hairpins, ff) fit the button */
+		cairo_set_font_size (cr, h * g->size * w * 0.8 / te.width);
+		cairo_text_extents (cr, t.c_str (), &te);
+	}
 	/* centre the ink */
 	cairo_move_to (cr, (w - te.width) / 2 - te.x_bearing, (h - te.height) / 2 - te.y_bearing);
 	cairo_show_text (cr, t.c_str ());
@@ -249,6 +261,49 @@ MidiEditorPanel::MidiEditorPanel (std::string const& name, bool with_transport, 
 	style (quint_button, &glyph_tuplet5, _("Quintuplets: five sixteenth notes in a beat (key: Ctrl+5)"));
 	quint_button.signal_clicked.connect ([this] () { _note_quint = !_note_quint; if (_note_quint) { _note_dot = _note_triplet = false; _note_base = 480; } apply_note_value (true); score_view.grab_focus (); });
 	note_value_box.pack_start (quint_button, false, false);
+	separator ();
+
+	/* dynamics (MuseScore's palette): the velocity of the notes from the selected chord on */
+	static const char* dyn_tips[6] = {
+		N_("Pianissimo (pp)"), N_("Piano (p)"), N_("Mezzo-piano (mp)"), N_("Mezzo-forte (mf)"), N_("Forte (f)"), N_("Fortissimo (ff)"),
+	};
+	for (int k = 0; k < 6; ++k) {
+		ScoreView::Dynamic const dy = (ScoreView::Dynamic) (ScoreView::PP + k);
+		style (dyn_buttons[k], &glyph_dyn[k],
+		       string_compose (_("%1: the notes from the selected chord (or the input cursor) on play at velocity %2, "
+		                         "up to the next dynamic. With a dynamic selected it changes that one. "
+		                         "Click a dynamic or hairpin to select it, Delete removes it"),
+		                       _(dyn_tips[k]), ScoreView::dynamic_velocity (dy)).c_str ());
+		dyn_buttons[k].signal_clicked.connect ([this, dy] () { score_view.add_dynamic (dy); score_view.grab_focus (); });
+		note_value_box.pack_start (dyn_buttons[k], false, false);
+	}
+	style (more_dyn_button, 0, _("More dynamics"));
+	more_dyn_button.set_text ("\u2026");
+	{
+		using namespace Gtk::Menu_Helpers;
+		struct { ScoreView::Dynamic d; const char* name; } more[] = {
+			{ ScoreView::PPP, N_("ppp (pianississimo)") },
+			{ ScoreView::FFF, N_("fff (fortississimo)") },
+			{ ScoreView::SFZ, N_("sfz (sforzato: this chord only)") },
+			{ ScoreView::FP,  N_("fp (fortepiano: this chord forte, then piano)") },
+		};
+		for (auto const& m : more) {
+			ScoreView::Dynamic const dy = m.d;
+			more_dyn_menu.items ().push_back (MenuElem (_(m.name), [this, dy] () { score_view.add_dynamic (dy); score_view.grab_focus (); }));
+		}
+		more_dyn_menu.items ().push_back (SeparatorElem ());
+		more_dyn_menu.items ().push_back (MenuElem (_("Remove the selected dynamic or hairpin"), [this] () { score_view.remove_selected_mark (); score_view.grab_focus (); }));
+	}
+	more_dyn_button.signal_clicked.connect ([this] () { more_dyn_menu.popup (1, gtk_get_current_event_time ()); });
+	note_value_box.pack_start (more_dyn_button, false, false);
+	style (cresc_button, &glyph_cresc, _("Crescendo (key: <): the velocity rises smoothly over the selected notes, "
+	                                     "to the dynamic at its end (else one level up)"));
+	cresc_button.signal_clicked.connect ([this] () { score_view.add_hairpin (true); score_view.grab_focus (); });
+	note_value_box.pack_start (cresc_button, false, false);
+	style (dim_button, &glyph_dim, _("Diminuendo (key: >): the velocity falls smoothly over the selected notes, "
+	                                 "to the dynamic at its end (else one level down)"));
+	dim_button.signal_clicked.connect ([this] () { score_view.add_hairpin (false); score_view.grab_focus (); });
+	note_value_box.pack_start (dim_button, false, false);
 	note_value_box.set_spacing (1);
 	note_value_box.set_border_width (2);
 	apply_note_value (false);
