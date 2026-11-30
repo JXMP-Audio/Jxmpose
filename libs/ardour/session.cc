@@ -170,6 +170,7 @@ bool Session::_bypass_all_loaded_plugins = false;
 std::atomic<unsigned int> Session::_name_id_counter (0);
 
 PBD::Signal<void(std::string)> Session::Dialog;
+PBD::Command* (*Session::gui_command_factory) (XMLNode const&) = 0;
 PBD::Signal<int()> Session::AskAboutPendingState;
 PBD::Signal<int(samplecnt_t, samplecnt_t)> Session::AskAboutSampleRateMismatch;
 PBD::Signal<void(samplecnt_t, samplecnt_t)> Session::NotifyAboutSampleRateMismatch;

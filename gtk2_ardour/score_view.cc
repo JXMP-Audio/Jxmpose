@@ -22,7 +22,9 @@
 #include <cmath>
 #include <map>
 #include <set>
+#include <sstream>
 
+#include "pbd/command.h"
 #include "pbd/compose.h"
 #include "pbd/string_convert.h"
 
@@ -32,6 +34,7 @@
 #include "ardour/midi_region.h"
 #include "ardour/midi_track.h"
 #include "ardour/scale.h"
+#include "ardour/session.h"
 
 #include "pbd/history_owner.h"
 
@@ -40,6 +43,8 @@
 
 #include "gtkmm2ext/keyboard.h"
 
+#include "ardour_ui.h"
+#include "gui_object.h"
 #include "gui_thread.h"
 #include "note_player.h"
 #include "score_view.h"
@@ -78,12 +83,16 @@ enum : uint32_t {
 	ArticAccentBelow   = 0xE4A1,
 	ArticStaccatoAbove = 0xE4A2,
 	ArticStaccatoBelow = 0xE4A3,
+	DynamicPPP     = 0xE52A,
 	DynamicPP      = 0xE52B,
 	DynamicP       = 0xE520,
 	DynamicMP      = 0xE52C,
 	DynamicMF      = 0xE52D,
 	DynamicF       = 0xE522,
 	DynamicFF      = 0xE52F,
+	DynamicFFF     = 0xE530,
+	DynamicFP      = 0xE534,
+	DynamicSFZ     = 0xE539,
 	RestWhole      = 0xE4E3,
 	RestHalf       = 0xE4E4,
 	RestQuarter    = 0xE4E5,
@@ -368,6 +377,73 @@ note_value (int64_t len, int64_t& base, bool& dotted)
 	}
 }
 
+/* placed dynamics live in the session's GUI state; this command changes
+ * them in the same undo step as the velocities they give the notes */
+PBD::Signal<void(std::string)> marks_changed;
+
+GUIObjectState*
+gui_state ()
+{
+	return ARDOUR_UI::instance () ? ARDOUR_UI::instance ()->gui_object_state : 0;
+}
+
+void
+store_marks (std::string const& key, std::string const& marks)
+{
+	if (GUIObjectState* gs = gui_state ()) {
+		gs->set_property (key, X_("marks"), marks);
+		marks_changed (key);
+	}
+}
+
+class ScoreMarksCommand : public PBD::Command
+{
+public:
+	ScoreMarksCommand (std::string const& name, std::string const& key, std::string const& before, std::string const& after)
+		: PBD::Command (name)
+		, _key (key)
+		, _before (before)
+		, _after (after)
+	{}
+
+	ScoreMarksCommand (XMLNode const& node)
+	{
+		node.get_property (X_("name"), _name);
+		node.get_property (X_("key"), _key);
+		node.get_property (X_("before"), _before);
+		node.get_property (X_("after"), _after);
+	}
+
+	~ScoreMarksCommand () { drop_references (); }
+
+	void operator() () { store_marks (_key, _after); }
+	void undo () { store_marks (_key, _before); }
+
+	XMLNode& get_state () const
+	{
+		XMLNode* node = new XMLNode (X_("ScoreMarksCommand"));
+		node->set_property (X_("name"), _name);
+		node->set_property (X_("key"), _key);
+		node->set_property (X_("before"), _before);
+		node->set_property (X_("after"), _after);
+		return *node;
+	}
+
+private:
+	std::string _key, _before, _after;
+};
+
+PBD::Command*
+make_command (XMLNode const& node)
+{
+	return node.name () == X_("ScoreMarksCommand") ? new ScoreMarksCommand (node) : 0;
+}
+
+/* the session makes them again when it reads its saved undo history */
+struct RegisterCommands {
+	RegisterCommands () { Session::gui_command_factory = &make_command; }
+} register_commands;
+
 } // namespace
 
 const int64_t ScoreView::grid;
@@ -416,7 +492,16 @@ ScoreView::ScoreView ()
 	, _fifths (0)
 	, _drum_content (false)
 	, _key_hint (0)
+	, _user_marks (false)
+	, _mark_sel (false)
+	, _mark_sel_pin (false)
+	, _mark_sel_tick (0)
 {
+	marks_changed.connect (_marks_connection, invalidator (*this), [this] (std::string key) {
+		if (_region && key == marks_key ()) {
+			rebuild ();
+		}
+	}, gui_context ());
 	add_events (Gdk::SCROLL_MASK | Gdk::BUTTON_PRESS_MASK | Gdk::BUTTON_RELEASE_MASK | Gdk::POINTER_MOTION_MASK | Gdk::LEAVE_NOTIFY_MASK | Gdk::KEY_PRESS_MASK);
 	set_can_focus (true);
 }
@@ -435,6 +520,7 @@ ScoreView::set_region (std::shared_ptr<MidiRegion> r)
 		_cursor     = -1;
 		_chord_tick = -1;
 		_last_pitch = -1;
+		_mark_sel   = false;
 	}
 	_region = r;
 
@@ -804,6 +890,24 @@ ScoreView::rebuild ()
 		}
 
 		analyze_harmony_and_dynamics (qnotes, n_bars);
+
+		load_marks ();
+		if (_user_marks) {
+			_dyns.clear ();
+			_hairpins.clear ();
+			for (auto const& d : _user_dyns) {
+				DynMark m = { view_tick (d.tick), d.level };
+				if (m.tick >= r_start && m.tick < r_end) {
+					_dyns.push_back (m);
+				}
+			}
+			for (auto const& p : _user_pins) {
+				Hairpin h = { view_tick (p.start), view_tick (p.end), p.cresc };
+				if (h.end > r_start && h.start < r_end) {
+					_hairpins.push_back (h);
+				}
+			}
+		}
 	}
 
 	/* two voices per staff: notes that overlap others (by more than a
@@ -1181,7 +1285,7 @@ ScoreView::analyze_harmony_and_dynamics (std::vector<std::pair<std::pair<int64_t
 		if (l != cur) {
 			DynMark m;
 			m.tick  = ticks[i];
-			m.level = l;
+			m.level = PP + l;
 			_dyns.push_back (m);
 			cur = l;
 		}
@@ -1611,6 +1715,7 @@ ScoreView::draw (Cairo::RefPtr<Cairo::Context> cr)
 	Gtk::Allocation const a (get_allocation ());
 
 	_hits.clear ();
+	_mark_hits.clear ();
 
 	/* score background and the pages (MuseScore's page view) */
 	cr->set_source_rgb (bg_rgb[0], bg_rgb[1], bg_rgb[2]);
@@ -2292,8 +2397,18 @@ ScoreView::draw (Cairo::RefPtr<Cairo::Context> cr)
 				double const dyn_y = top0 + sp * 8.1;
 				for (auto const& d : _dyns) {
 					if (d.tick >= bar0 && d.tick < bar0 + _bar_len) {
-						static const uint32_t glyph[6] = { DynamicPP, DynamicP, DynamicMP, DynamicMF, DynamicF, DynamicFF };
-						draw_glyph (cr, glyph[d.level], tick_x (d.tick - bar0) - sp * 0.4, dyn_y);
+						uint32_t const g   = dynamic_glyph ((Dynamic) d.level);
+						double const   x   = tick_x (d.tick - bar0) - sp * 0.4;
+						bool const     sel = mark_selected (false, d.tick);
+						if (sel) {
+							set_voice_color (cr, 0);
+						}
+						draw_glyph (cr, g, x, dyn_y);
+						if (sel) {
+							cr->set_source_rgb (0.1, 0.1, 0.1);
+						}
+						MarkHit mh = { x - sp * 0.3, dyn_y - sp * 1.6, x + glyph_width (cr, g) + sp * 0.3, dyn_y + sp * 0.7, false, d.tick };
+						_mark_hits.push_back (mh);
 					}
 				}
 				for (auto const& hp : _hairpins) {
@@ -2313,13 +2428,22 @@ ScoreView::draw (Cairo::RefPtr<Cairo::Context> cr)
 					if (x1 - x0 < sp) {
 						continue;
 					}
-					double const yc = dyn_y - sp * 0.45;
+					double const yc  = dyn_y - sp * 0.45;
+					bool const   sel = mark_selected (true, hp.start);
+					if (sel) {
+						set_voice_color (cr, 0);
+					}
 					cr->set_line_width (line_w);
 					cr->move_to (x0, yc - half (s));
 					cr->line_to (x1, yc - half (e));
 					cr->move_to (x0, yc + half (s));
 					cr->line_to (x1, yc + half (e));
 					cr->stroke ();
+					if (sel) {
+						cr->set_source_rgb (0.1, 0.1, 0.1);
+					}
+					MarkHit mh = { x0, yc - open - sp * 0.4, x1, yc + open + sp * 0.4, true, hp.start };
+					_mark_hits.push_back (mh);
 				}
 			}
 
@@ -2606,7 +2730,10 @@ ScoreView::write_note (int64_t tick, int64_t len, uint8_t pitch, bool replace)
 		}
 	}
 
-	NotePtr n (new Evoral::Note<Beats> (_channel, start, Beats::ticks (len), pitch, 100));
+	/* at the level of the dynamics there */
+	double const  mv  = mark_velocity (tick);
+	uint8_t const vel = mv >= 0 ? (uint8_t) std::max (1, std::min (127, (int) lrint (mv))) : 100;
+	NotePtr n (new Evoral::Note<Beats> (_channel, start, Beats::ticks (len), pitch, vel));
 	cmd->add (n);
 	model->apply_diff_command_as_commit (*_history, cmd);
 
@@ -2750,6 +2877,7 @@ ScoreView::on_button_press_event (GdkEventButton* ev)
 	/* a note head: select it (Ctrl toggles, Shift selects the range from the last one) */
 	for (auto h = _hits.rbegin (); h != _hits.rend (); ++h) {
 		if (ev->x >= h->x0 && ev->x <= h->x1 && ev->y >= h->y0 && ev->y <= h->y1) {
+			_mark_sel = false;
 			if (shift && _anchor && !in_input ()) {
 				select_range (_anchor, h->note);
 			} else if (toggle) {
@@ -2791,6 +2919,24 @@ ScoreView::on_button_press_event (GdkEventButton* ev)
 		}
 	}
 
+	/* a dynamic or hairpin: select it (Delete removes it, a dynamic from
+	 * the bar replaces it, < and > make a hairpin cresc. or dim.) */
+	for (auto h = _mark_hits.rbegin (); h != _mark_hits.rend (); ++h) {
+		if (ev->x >= h->x0 && ev->x <= h->x1 && ev->y >= h->y0 && ev->y <= h->y1) {
+			_mark_sel      = true;
+			_mark_sel_pin  = h->pin;
+			_mark_sel_tick = h->tick;
+			_selection.clear ();
+			_anchor.reset ();
+			queue_draw ();
+			return true;
+		}
+	}
+	if (_mark_sel) {
+		_mark_sel = false;
+		queue_draw ();
+	}
+
 	/* note input: a click adds to the chord there, Shift+click replaces it */
 	if (in_input ()) {
 		if (pitch_at (ev->x, ev->y, b, pitch)) {
@@ -2829,7 +2975,15 @@ ScoreView::handle_key (GdkEventKey* ev)
 	switch (ev->keyval) {
 	case GDK_Delete:
 	case GDK_BackSpace:
-		delete_selection ();
+		if (!remove_selected_mark ()) {
+			delete_selection ();
+		}
+		return true;
+	case GDK_less:
+		add_hairpin (true);
+		return true;
+	case GDK_greater:
+		add_hairpin (false);
 		return true;
 	case GDK_Up:
 	case GDK_Down: {
@@ -2866,6 +3020,7 @@ ScoreView::handle_key (GdkEventKey* ev)
 	case GDK_Escape:
 		_selection.clear ();
 		_anchor.reset ();
+		_mark_sel = false;
 		queue_draw ();
 		return true;
 	case GDK_plus:
@@ -4103,6 +4258,19 @@ ScoreView::status_text () const
 		return string_compose (_("Measure: %1; Beat: %2"), _first_bar + bar, beat_string (beat));
 	};
 
+	if (_mark_sel) {
+		for (auto const& d : _dyns) {
+			if (!_mark_sel_pin && d.tick == _mark_sel_tick) {
+				return string_compose (_("Dynamic; Type: %1; Velocity: %2; %3"), dynamic_text ((Dynamic) d.level), dynamic_velocity ((Dynamic) d.level), where (d.tick));
+			}
+		}
+		for (auto const& h : _hairpins) {
+			if (_mark_sel_pin && h.start == _mark_sel_tick) {
+				return string_compose (_("Hairpin; %1; Start: %2; End: %3"), h.cresc ? _("Crescendo") : _("Diminuendo"), where (h.start), where (h.end));
+			}
+		}
+	}
+
 	if (_selection.size () == 1) {
 		NotePtr const n = *_selection.begin ();
 		int64_t const t = note_tick (n);
@@ -4155,7 +4323,363 @@ ScoreView::rest_or_delete ()
 {
 	if (in_input ()) {
 		enter_rest (_cursor, _cursor_staff);
-	} else {
+	} else if (!remove_selected_mark ()) {
 		delete_selection ();
 	}
+}
+
+/* ---- dynamics ---- */
+
+uint32_t
+ScoreView::dynamic_glyph (Dynamic d)
+{
+	static const uint32_t g[N_DYNAMICS] = { DynamicPPP, DynamicPP, DynamicP, DynamicMP, DynamicMF, DynamicF, DynamicFF, DynamicFFF, DynamicSFZ, DynamicFP };
+	return g[std::max (0, std::min ((int) N_DYNAMICS - 1, (int) d))];
+}
+
+const char*
+ScoreView::dynamic_text (Dynamic d)
+{
+	static const char* t[N_DYNAMICS] = { "ppp", "pp", "p", "mp", "mf", "f", "ff", "fff", "sfz", "fp" };
+	return t[std::max (0, std::min ((int) N_DYNAMICS - 1, (int) d))];
+}
+
+int
+ScoreView::dynamic_velocity (Dynamic d)
+{
+	/* MuseScore's velocities (fp: the forte note) */
+	static const int v[N_DYNAMICS] = { 16, 33, 49, 64, 80, 96, 112, 126, 112, 96 };
+	return v[std::max (0, std::min ((int) N_DYNAMICS - 1, (int) d))];
+}
+
+std::string
+ScoreView::marks_key () const
+{
+	return std::string (X_("score-dynamics ")) + (_region ? _region->id ().to_s () : std::string ());
+}
+
+int64_t
+ScoreView::source_tick (int64_t t) const
+{
+	return _region->absolute_time_to_source_beats (timepos_t (Beats::ticks (_origin + t))).to_ticks ();
+}
+
+int64_t
+ScoreView::view_tick (int64_t s) const
+{
+	return _region->source_beats_to_absolute_beats (Beats::ticks (s)).to_ticks () - _origin;
+}
+
+void
+ScoreView::load_marks ()
+{
+	_user_dyns.clear ();
+	_user_pins.clear ();
+	_user_marks = false;
+	GUIObjectState* gs = gui_state ();
+	if (!_region || !gs) {
+		return;
+	}
+	/* "d <tick> <dynamic> ... h <start> <end> <cresc> ..." */
+	std::istringstream is (gs->get_string (marks_key (), X_("marks")));
+	std::string        kind;
+	while (is >> kind) {
+		if (kind == "d") {
+			DynMark m;
+			if (!(is >> m.tick >> m.level)) {
+				break;
+			}
+			if (m.level >= 0 && m.level < N_DYNAMICS) {
+				_user_dyns.push_back (m);
+			}
+		} else if (kind == "h") {
+			Hairpin h;
+			int     c;
+			if (!(is >> h.start >> h.end >> c)) {
+				break;
+			}
+			h.cresc = c != 0;
+			if (h.end > h.start) {
+				_user_pins.push_back (h);
+			}
+		} else {
+			break;
+		}
+	}
+	_user_marks = !_user_dyns.empty () || !_user_pins.empty ();
+}
+
+std::vector<ScoreView::Knot>
+ScoreView::velocity_curve (std::vector<DynMark> const& dyns, std::vector<Hairpin> const& pins) const
+{
+	std::vector<DynMark> d (dyns);
+	std::vector<Hairpin> h (pins);
+	std::stable_sort (d.begin (), d.end (), [] (DynMark const& a, DynMark const& b) { return a.tick < b.tick; });
+	std::stable_sort (h.begin (), h.end (), [] (Hairpin const& a, Hairpin const& b) { return a.start < b.start; });
+
+	/* sfz and fp hold for their chord only */
+	int64_t const moment = grid / 2;
+
+	std::vector<Knot> k;
+	auto push = [&] (int64_t t, double v, bool ramp) {
+		Knot const n = { t, v, ramp };
+		k.push_back (n);
+	};
+	/* one level up or down from a velocity */
+	auto step = [] (double v, bool up) {
+		int best = MF;
+		for (int l = PPP; l <= FFF; ++l) {
+			if (std::fabs (dynamic_velocity ((Dynamic) l) - v) < std::fabs (dynamic_velocity ((Dynamic) best) - v)) {
+				best = l;
+			}
+		}
+		return (double) dynamic_velocity ((Dynamic) std::max ((int) PPP, std::min ((int) FFF, best + (up ? 1 : -1))));
+	};
+
+	double level = -1;
+	size_t di = 0, hi = 0;
+	while (di < d.size () || hi < h.size ()) {
+		if (di < d.size () && (hi >= h.size () || d[di].tick <= h[hi].start)) {
+			DynMark const& m (d[di++]);
+			switch (m.level) {
+			case SFZ:
+				push (m.tick, dynamic_velocity (SFZ), false);
+				push (m.tick + moment, level, false);
+				break;
+			case FP:
+				push (m.tick, dynamic_velocity (F), false);
+				level = dynamic_velocity (P);
+				push (m.tick + moment, level, false);
+				break;
+			default:
+				level = dynamic_velocity ((Dynamic) m.level);
+				push (m.tick, level, false);
+				break;
+			}
+			continue;
+		}
+		Hairpin const& p (h[hi++]);
+		if (p.end <= p.start) {
+			continue;
+		}
+		/* from the level there (mf before any dynamic) to the next
+		 * dynamic, when that follows soon after the hairpin's end
+		 * (not an sfz: that falls back), else one level on */
+		double const from = level >= 0 ? level : dynamic_velocity (MF);
+		double       to   = step (from, p.cresc);
+		int64_t      end  = p.end;
+		if (di < d.size () && d[di].level != SFZ && d[di].tick <= p.end + beat_ticks ()) {
+			to  = dynamic_velocity (d[di].level == FP ? F : (Dynamic) d[di].level);
+			end = d[di].tick;
+		}
+		push (p.start, from, true);
+		push (end, to, false);
+		level = to;
+	}
+	std::stable_sort (k.begin (), k.end (), [] (Knot const& a, Knot const& b) { return a.tick < b.tick; });
+	return k;
+}
+
+double
+ScoreView::curve_at (std::vector<Knot> const& k, int64_t t)
+{
+	auto it = std::upper_bound (k.begin (), k.end (), t, [] (int64_t tt, Knot const& n) { return tt < n.tick; });
+	if (it == k.begin ()) {
+		return -1;
+	}
+	--it;
+	auto const next = it + 1;
+	if (it->ramp && next != k.end () && next->tick > it->tick && it->vel >= 0 && next->vel >= 0) {
+		return it->vel + (next->vel - it->vel) * (double) (t - it->tick) / (double) (next->tick - it->tick);
+	}
+	return it->vel;
+}
+
+/* a mark at a chord covers its notes played a little early */
+static const int64_t mark_slack = ScoreView::grid / 4;
+
+double
+ScoreView::mark_velocity (int64_t tick) const
+{
+	return curve_at (velocity_curve (_dyns, _hairpins), tick + mark_slack);
+}
+
+void
+ScoreView::edit_marks (std::string const& name, std::function<void (std::vector<DynMark>&, std::vector<Hairpin>&)> const& change)
+{
+	std::shared_ptr<MidiModel> model (_region ? _region->model () : std::shared_ptr<MidiModel> ());
+	GUIObjectState*            gs = gui_state ();
+	if (!model || !_history || !gs) {
+		return;
+	}
+
+	/* the marks shown: placed ones, else the ones read from the velocities (they stay) */
+	std::vector<DynMark> dyns (_dyns);
+	std::vector<Hairpin> pins (_hairpins);
+	change (dyns, pins);
+	std::stable_sort (dyns.begin (), dyns.end (), [] (DynMark const& a, DynMark const& b) { return a.tick < b.tick; });
+	std::stable_sort (pins.begin (), pins.end (), [] (Hairpin const& a, Hairpin const& b) { return a.start < b.start; });
+
+	std::ostringstream os;
+	for (auto const& d : dyns) {
+		os << "d " << source_tick (d.tick) << ' ' << d.level << ' ';
+	}
+	for (auto const& h : pins) {
+		os << "h " << source_tick (h.start) << ' ' << source_tick (h.end) << ' ' << (h.cresc ? 1 : 0) << ' ';
+	}
+	std::string const after  = os.str ();
+	std::string const before = gs->get_string (marks_key (), X_("marks"));
+	if (after == before) {
+		return;
+	}
+
+	/* the notes where the level changes play at the new one. Under placed
+	 * marks a note keeps its own difference to the level (accents, a
+	 * played line); the first time, the level is set as written (an
+	 * accent a little louder) */
+	std::vector<Knot> const c0 = velocity_curve (_dyns, _hairpins);
+	std::vector<Knot> const c1 = velocity_curve (dyns, pins);
+
+	MidiModel::NoteDiffCommand* cmd = model->new_note_diff_command (name);
+	size_t                      changed = 0;
+	for (auto const& tn : region_notes ()) {
+		int64_t const t  = tn.first + mark_slack;
+		double const  v1 = curve_at (c1, t);
+		if (v1 < 0) {
+			continue;
+		}
+		double const v0 = curve_at (c0, t);
+		if (v0 >= 0 && std::fabs (v1 - v0) < 0.5) {
+			continue;
+		}
+		NotePtr const& n (tn.second);
+		double const   v  = (_user_marks && v0 >= 0) ? n->velocity () + v1 - v0 : v1 + (_accents.count (n) ? 24 : 0);
+		uint8_t const  nv = (uint8_t) std::max (1, std::min (127, (int) lrint (v)));
+		if (nv != n->velocity ()) {
+			cmd->change (n, MidiModel::NoteDiffCommand::Velocity, nv);
+			++changed;
+		}
+	}
+
+	_history->begin_reversible_command (name);
+	if (changed) {
+		model->apply_diff_command_as_subcommand (*_history, cmd);
+	} else {
+		delete cmd;
+	}
+	PBD::Command* mc = new ScoreMarksCommand (name, marks_key (), before, after);
+	(*mc) ();
+	_history->add_command (mc);
+	_history->commit_reversible_command ();
+}
+
+void
+ScoreView::add_dynamic (Dynamic dy)
+{
+	if (!_region) {
+		return;
+	}
+	/* where: the selected mark, the first selected chord, the input cursor */
+	int64_t t;
+	if (_mark_sel) {
+		t = _mark_sel_tick;
+	} else if (!_selection.empty ()) {
+		t = INT64_MAX;
+		for (auto const& n : _selection) {
+			t = std::min (t, note_tick (n));
+		}
+	} else if (in_input () && _cursor >= 0) {
+		t = _cursor;
+	} else {
+		return;
+	}
+	if (t < _r_start || t >= _r_end) {
+		return;
+	}
+	int64_t const near = grid / 2;
+	edit_marks (string_compose (_("dynamic %1"), dynamic_text (dy)), [&] (std::vector<DynMark>& d, std::vector<Hairpin>& h) {
+		d.erase (std::remove_if (d.begin (), d.end (), [&] (DynMark const& m) { return std::abs (m.tick - t) < near; }), d.end ());
+		DynMark const m = { t, (int) dy };
+		d.push_back (m);
+		/* a hairpin running over it ends there */
+		for (auto& p : h) {
+			if (p.start < t - near && p.end > t) {
+				p.end = t;
+			}
+		}
+	});
+	if (_mark_sel && !_mark_sel_pin) {
+		_mark_sel_tick = t;
+	}
+	queue_draw ();
+}
+
+void
+ScoreView::add_hairpin (bool cresc)
+{
+	if (!_region) {
+		return;
+	}
+	std::string const name = cresc ? _("crescendo") : _("diminuendo");
+
+	/* a selected hairpin becomes this kind */
+	if (_mark_sel && _mark_sel_pin) {
+		int64_t const s = _mark_sel_tick;
+		edit_marks (name, [&] (std::vector<DynMark>&, std::vector<Hairpin>& h) {
+			for (auto& p : h) {
+				if (p.start == s) {
+					p.cresc = cresc;
+				}
+			}
+		});
+		return;
+	}
+
+	if (_selection.empty ()) {
+		return;
+	}
+	/* from the first selected note to the end of the last one */
+	int64_t s = INT64_MAX, e = 0;
+	for (auto const& n : _selection) {
+		int64_t const t = note_tick (n);
+		s = std::min (s, t);
+		e = std::max (e, t + n->length ().to_ticks ());
+	}
+	s = std::max (s, _r_start);
+	e = std::min (e, _r_end);
+	if (e <= s) {
+		return;
+	}
+	edit_marks (name, [&] (std::vector<DynMark>& d, std::vector<Hairpin>& h) {
+		/* it leads to a dynamic inside it */
+		for (auto const& m : d) {
+			if (m.tick > s + grid / 2 && m.tick < e) {
+				e = std::min (e, m.tick);
+			}
+		}
+		/* and replaces the hairpins it overlaps */
+		h.erase (std::remove_if (h.begin (), h.end (), [&] (Hairpin const& p) { return p.start < e && p.end > s; }), h.end ());
+		Hairpin const p = { s, e, cresc };
+		h.push_back (p);
+	});
+}
+
+bool
+ScoreView::remove_selected_mark ()
+{
+	if (!_mark_sel) {
+		return false;
+	}
+	bool const    pin = _mark_sel_pin;
+	int64_t const t   = _mark_sel_tick;
+	_mark_sel = false;
+	edit_marks (pin ? _("remove hairpin") : _("remove dynamic"), [&] (std::vector<DynMark>& d, std::vector<Hairpin>& h) {
+		if (pin) {
+			h.erase (std::remove_if (h.begin (), h.end (), [&] (Hairpin const& p) { return p.start == t; }), h.end ());
+		} else {
+			d.erase (std::remove_if (d.begin (), d.end (), [&] (DynMark const& m) { return m.tick == t; }), d.end ());
+		}
+	});
+	queue_draw ();
+	return true;
 }

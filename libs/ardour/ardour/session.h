@@ -652,6 +652,8 @@ public:
 	int save_template (const std::string& template_name, const std::string& description = "", bool replace_existing = false);
 	int save_history (std::string snapshot_name = "");
 	int restore_history (std::string snapshot_name);
+	/** makes the GUI's own commands when the saved undo history is read (0: not one of them) */
+	static PBD::Command* (*gui_command_factory) (XMLNode const&);
 	void remove_state (std::string snapshot_name);
 	void rename_state (std::string old_name, std::string new_name);
 	void remove_pending_capture_state ();
