@@ -100,6 +100,7 @@ class SoloIsolateControl;
 class PhaseControl;
 class MonitorControl;
 class TriggerBox;
+class ChordGenerator;
 class SurroundReturn;
 class SurroundSend;
 
@@ -235,6 +236,10 @@ public:
 	std::shared_ptr<const PeakMeter> peak_meter() const { return _meter; }
 	std::shared_ptr<PeakMeter> shared_peak_meter() const { return _meter; }
 	std::shared_ptr<TriggerBox> triggerbox() const { return _triggerbox; }
+	/** set on chord tracks: plays the chord events of the regions as notes */
+	std::shared_ptr<ChordGenerator> chord_generator () const { return _chord_generator; }
+	/** make this track a chord track (tracks only, once) */
+	void add_chord_generator ();
 
 	void flush_processors ();
 
@@ -711,6 +716,7 @@ protected:
 	std::shared_ptr<PeakMeter>         _meter;
 	std::shared_ptr<PolarityProcessor> _polarity;
 	std::shared_ptr<TriggerBox>        _triggerbox;
+	std::shared_ptr<ChordGenerator>    _chord_generator;
 
 	bool _volume_applies_to_output;
 

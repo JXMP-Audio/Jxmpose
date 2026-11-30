@@ -78,6 +78,7 @@ namespace Properties {
 	LIBARDOUR_API extern PBD::PropertyDescriptor<float>             shift;
 	LIBARDOUR_API extern PBD::PropertyDescriptor<uint64_t>          layering_index;
 	LIBARDOUR_API extern PBD::PropertyDescriptor<std::string>       tags;
+	LIBARDOUR_API extern PBD::PropertyDescriptor<std::string>       chords; ///< chord events of a chord-track region (ChordTheory::events_to_string)
 	LIBARDOUR_API extern PBD::PropertyDescriptor<uint64_t>          reg_group;
 	LIBARDOUR_API extern PBD::PropertyDescriptor<bool>              contents; // type doesn't matter here, used for signal only
 	LIBARDOUR_API extern PBD::PropertyDescriptor<bool>              region_fx; // type doesn't matter here, used for signal only
@@ -438,6 +439,15 @@ public:
 		return true;
 	}
 
+	/* chord events of a chord-track region, serialised (ChordTheory::events_to_string), times from the source start */
+	std::string chords () const { return _chords; }
+	void set_chords (const std::string& str) {
+		if (_chords.val () != str) {
+			_chords = str;
+			send_change (PBD::PropertyChange (Properties::chords));
+		}
+	}
+
 	/* serialization */
 
 	XMLNode&         get_state () const;
@@ -668,6 +678,7 @@ private:
 	PBD::Property<float>       _shift;
 	PBD::Property<uint64_t>    _layering_index;
 	PBD::Property<std::string> _tags;
+	PBD::Property<std::string> _chords;
 	PBD::Property<uint64_t>    _reg_group;
 	PBD::Property<bool>        _contents; // type is irrelevant
 

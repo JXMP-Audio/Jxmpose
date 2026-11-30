@@ -17,10 +17,12 @@
  */
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <set>
+#include <sstream>
 
-#include "chord_theory.h"
+#include "ardour/chord_theory.h"
 
 namespace ChordTheory {
 
@@ -256,6 +258,49 @@ identify (std::vector<int> const& notes, Chord& out)
 	}
 	(void) best;
 	return false;
+}
+
+std::string
+events_to_string (std::vector<Event> const& ev)
+{
+	std::vector<Event> sorted (ev);
+	std::stable_sort (sorted.begin (), sorted.end (), [] (Event const& a, Event const& b) { return a.start < b.start; });
+	std::ostringstream os;
+	for (Event const& e : sorted) {
+		Chord const& c = e.chord;
+		os << e.start << ',' << e.length << ',' << c.root << ',' << c.type << ',' << c.tension << ',' << c.bass << ','
+		   << c.inversion << ',' << c.octave << ';';
+	}
+	return os.str ();
+}
+
+std::vector<Event>
+events_from_string (std::string const& str)
+{
+	std::vector<Event> out;
+	std::istringstream is (str);
+	std::string        item;
+	while (std::getline (is, item, ';')) {
+		long long v[8];
+		if (sscanf (item.c_str (), "%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7]) != 8) {
+			continue;
+		}
+		if (v[0] < 0 || v[1] <= 0) {
+			continue;
+		}
+		Event e;
+		e.start           = v[0];
+		e.length          = v[1];
+		e.chord.root      = (int) std::max (0LL, std::min (11LL, v[2]));
+		e.chord.type      = (int) std::max (0LL, std::min ((long long) n_types - 1, v[3]));
+		e.chord.tension   = (int) std::max (0LL, std::min ((long long) n_tensions - 1, v[4]));
+		e.chord.bass      = (int) std::max (-1LL, std::min (11LL, v[5]));
+		e.chord.inversion = (int) std::max (0LL, std::min (4LL, v[6]));
+		e.chord.octave    = (int) std::max (-3LL, std::min (3LL, v[7]));
+		out.push_back (e);
+	}
+	std::stable_sort (out.begin (), out.end (), [] (Event const& a, Event const& b) { return a.start < b.start; });
+	return out;
 }
 
 } // namespace ChordTheory

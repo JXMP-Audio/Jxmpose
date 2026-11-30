@@ -32,7 +32,7 @@
 
 #include "ardour_window.h"
 #include "chord_pads.h"
-#include "chord_theory.h"
+#include "ardour/chord_theory.h"
 
 #include "pbd/i18n.h"
 

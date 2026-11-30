@@ -30,7 +30,7 @@
 #include "widgets/ardour_button.h"
 #include "widgets/ardour_dropdown.h"
 
-#include "chord_theory.h"
+#include "ardour/chord_theory.h"
 
 namespace ARDOUR {
 	class MidiTrack;

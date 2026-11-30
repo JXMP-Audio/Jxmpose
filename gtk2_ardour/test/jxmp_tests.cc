@@ -31,7 +31,7 @@
 #include <glib.h>
 #include <glib/gstdio.h>
 
-#include "chord_theory.h"
+#include "ardour/chord_theory.h"
 #include "note_edit.h"
 
 using namespace ChordTheory;
