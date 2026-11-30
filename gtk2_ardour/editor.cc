@@ -3660,6 +3660,12 @@ Editor::plugin_setup (std::shared_ptr<Route> r, std::shared_ptr<PluginInsert> pi
 {
 	PluginSetupDialog psd (r, pi, flags);
 	int rv = psd.run ();
+	if (rv < 0) {
+		/* the dialog was closed (window close button, Escape): the same as Cancel.
+		 * A negative response must not reach Route::add_processors (), where
+		 * its bits read as "add" plus "fan out". */
+		return 1;
+	}
 	return rv + (psd.fan_out() ? 4 : 0);
 }
 
