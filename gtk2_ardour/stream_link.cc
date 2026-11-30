@@ -73,6 +73,13 @@ StreamLink::set_session (Session* s)
 }
 
 void
+StreamLink::session_going_away ()
+{
+	SessionHandlePtr::session_going_away ();
+	_io_connections.drop_connections ();
+}
+
+void
 StreamLink::config_changed (std::string const& p)
 {
 	if (p == "connect-to-stream" || p == "stream-capture-ports") {

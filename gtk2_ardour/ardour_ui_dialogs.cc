@@ -113,7 +113,11 @@ ARDOUR_UI::set_session (Session *s)
 
 	_basic_ui = new BasicUI (*s);
 
-	StreamLink::instance ().set_session (s);
+	/* only a new session: on close the link drops the old one by itself (its session_going_away),
+	 * a set_session (0) here trips the SessionHandlePtr check of debug builds */
+	if (s) {
+		StreamLink::instance ().set_session (s);
+	}
 
 	/* adjust sensitivity of menu bar options to reflect presence/absence
 	 * of session

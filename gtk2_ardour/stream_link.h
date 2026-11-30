@@ -45,6 +45,7 @@ public:
 	static StreamLink& instance ();
 
 	void set_session (ARDOUR::Session*);
+	void session_going_away ();
 
 private:
 	StreamLink ();
