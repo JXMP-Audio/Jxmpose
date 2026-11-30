@@ -2,7 +2,7 @@
 
 **Open it:** double-click a MIDI region. It opens in its own window, or in
 the editor's bottom pane (*View › Show Editor Properties Box*). At the top
-you switch between four views of the same notes:
+you switch between three views of the same notes:
 
 ## Key (piano roll)
 
@@ -51,36 +51,8 @@ drag lassoes), `↑`/`↓` transpose (`Ctrl`: octave, `Alt+Shift`: diatonic),
 length, `Q`/`W` halve/double, `R` repeats, `Delete` removes. See the
 [shortcut list](shortcuts.md#score-notation) for all keys.
 
-## Chord Pads
-
-Sixteen pads with chords, a circle of fifths and a chord lane: write chord
-progressions without knowing music theory.
-
-![Chord Pads: pads, the keyboard and the circle of fifths](images/chord-pads.png)
-
-1. **Pick a key and scale** (e.g. *C* and *Major*, or *A* and *Minor*). The
-   pads fill with the chords of that key: the bottom row with the basic
-   triads (I, ii, iii …) and two colours of the tonic, the top row with
-   seventh chords. Each pad shows its degree.
-2. **Hold a pad** to hear it on the track's instrument.
-3. **Write it:** drag the pad into the notes or onto the chord lane, or
-   select it and click *Insert at Playhead*. The chord length is chosen
-   above the pads (1/1 … 1/8).
-4. **The circle of fifths** turns to the chord you heard last and colours
-   the chords that fit next: **green** best, **yellow** good, **orange**
-   possible. Click a chord on the circle to hear it, drag it onto a pad or
-   into the notes.
-5. **Edit a pad:** select it and click *Edit Chord*: root, type (Maj, Min,
-   Dim, Aug, Sus2, Sus4, 5), tension (6, 7, maj7, 9, 11, 13, 6/9 …),
-   bass note, inversion and octave.
-
-In this view the piano roll becomes a **chord lane**: notes that start
-together show as one block named by their chord. Drag blocks to move them,
-their edges to change the length (`Shift`: finer), `Delete` removes,
-`←`/`→` step through the chords and play them, `Ctrl+C`/`X`/`V` copy, cut,
-paste (at the mouse), `Ctrl+D` duplicates, drag on empty space to select
-several, `Ctrl`+wheel zooms. The key you set is remembered per region.
+Chords have their own track now: see [The chord track](chord-track.md).
 
 ---
 
-[‹ Editing in the timeline](editing.md) · [Contents](README.md) · [Edit Notes: correcting a vocal ›](edit-notes.md)
+[‹ Editing in the timeline](editing.md) · [Contents](README.md) · [The chord track ›](chord-track.md)
