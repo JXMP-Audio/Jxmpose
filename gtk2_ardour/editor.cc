@@ -644,6 +644,7 @@ Editor::Editor ()
 
 	content_right_pane.set_drag_cursor (*_cursors->expand_left_right);
 	editor_summary_pane.set_drag_cursor (*_cursors->expand_up_down);
+	content_bottom_pane.set_drag_cursor (*_cursors->expand_up_down); /* the bottom pane is dragged up and down */
 
 	float size;
 	if (!settings || !settings->get_property ("edit-vertical-pane-size", size) || size < 1.0) {
