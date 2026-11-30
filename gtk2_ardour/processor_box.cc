@@ -124,6 +124,13 @@ using namespace Gtkmm2ext;
 using namespace ArdourWidgets;
 
 ProcessorBox*  ProcessorBox::_current_processor_box = 0;
+
+/* the ProcessorBoxes that exist. A processor's window proxy is made by
+ * whichever box shows the processor first, and it can outlive that box
+ * (the Inspector, the editor's track properties and the mixer each have
+ * their own boxes for the same track; they are rebuilt or deleted on their
+ * own), so the proxy checks that its box still exists before using it. */
+static std::set<ProcessorBox*> live_processor_boxes;
 bool           ProcessorBox::_ignore_rb_change = false;
 
 RefPtr<Action> ProcessorBox::paste_action;
@@ -1965,6 +1972,7 @@ ProcessorBox::ProcessorBox (ARDOUR::Session* sess, std::function<PluginSelector*
 	, processor_display (drop_targets())
 	, _redisplay_pending (false)
 {
+	live_processor_boxes.insert (this);
 	_display_filter = AllProcessors;
 	if (!processor_box_actions) {
 		register_actions ();
@@ -2020,6 +2028,12 @@ ProcessorBox::ProcessorBox (ARDOUR::Session* sess, std::function<PluginSelector*
 
 ProcessorBox::~ProcessorBox ()
 {
+	live_processor_boxes.erase (this);
+	if (_current_processor_box == this) {
+		/* keyboard shortcuts and menu actions act on this box */
+		_current_processor_box = 0;
+	}
+
 	/* it may appear as if we should delete processor_menu but that is a
 	 * pointer to a widget owned by the UI Manager, and has potentially
 	 * be returned to many other ProcessorBoxes. GTK doesn't really make
@@ -5042,6 +5056,14 @@ ProcessorWindowProxy::get (bool create)
 
 	if (!_window) {
 		if (!create) {
+			return 0;
+		}
+
+		if (live_processor_boxes.find (_processor_box) == live_processor_boxes.end ()) {
+			/* the box that made this proxy is gone: any other box can make the window */
+			_processor_box = live_processor_boxes.empty () ? 0 : *live_processor_boxes.begin ();
+		}
+		if (!_processor_box) {
 			return 0;
 		}
 
