@@ -20,7 +20,8 @@ in the editor's bottom pane when that is open (*View › Show Editor Properties
 Box*; then a click on the region is enough). On top is the **chord row** of
 the region, under it the chord editor with two tabs; it opens on Chord Pads.
 
-At the top of both tabs: the selected chord in big letters with its notes,
+Above the chord row: the **MIDI channel** and the **Velocity** of the notes the
+chord track plays (also used by Render Chords to MIDI). At the top of both tabs: the selected chord in big letters with its notes,
 the **Length** of a written chord (1/1 … 1/8) and **Insert at Playhead**.
 
 ### Chord Pads

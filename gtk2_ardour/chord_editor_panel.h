@@ -22,6 +22,9 @@
 
 #include <ytkmm/box.h>
 #include <ytkmm/scrolledwindow.h>
+#include <ytkmm/spinbutton.h>
+
+#include "widgets/ardour_dropdown.h"
 
 #include "ardour_window.h"
 #include "chord_lane.h"
@@ -59,6 +62,15 @@ private:
 	ChordPads           _pads;
 	ChordLane           _lane;
 	Gtk::ScrolledWindow _lane_scroller;
+
+	/* the chord track's output: MIDI channel and velocity of its notes (ChordGenerator) */
+	ArdourWidgets::ArdourDropdown _channel_dropdown;
+	Gtk::Adjustment               _velocity_adj;
+	Gtk::SpinButton               _velocity_spin;
+	bool                          _updating_output;
+	void output_from_track ();
+	void set_channel (int);
+	void velocity_changed ();
 
 	void insert_at_playhead (int pad);
 	void key_changed ();

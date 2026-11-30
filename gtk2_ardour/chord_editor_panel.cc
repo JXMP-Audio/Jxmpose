@@ -20,6 +20,7 @@
 
 #include <ydk/gdkkeysyms.h>
 
+#include "ardour/chord_generator.h"
 #include "ardour/midi_region.h"
 #include "ardour/midi_track.h"
 #include "ardour/session.h"
@@ -28,6 +29,8 @@
 
 #include "gtkmm2ext/doi.h"
 #include "gtkmm2ext/keyboard.h"
+
+#include "widgets/tooltips.h"
 
 #include "ardour_ui.h"
 #include "chord_editor_panel.h"
@@ -81,7 +84,34 @@ ChordEditorPanel::save_key (std::shared_ptr<MidiRegion> r, int root, int scale)
 
 ChordEditorPanel::ChordEditorPanel ()
 	: _lane (_pads)
+	, _velocity_adj (100, 1, 127, 1, 10)
+	, _velocity_spin (_velocity_adj)
+	, _updating_output (false)
 {
+	/* the output of the chord track: above the chord row */
+	Gtk::HBox* out = manage (new Gtk::HBox ());
+	out->set_spacing (6);
+	Gtk::Label* cl = manage (new Gtk::Label ());
+	cl->set_markup (std::string ("<span foreground='#9aa3ad'>") + _("MIDI channel") + "</span>");
+	out->pack_start (*cl, false, false);
+	for (int i = 0; i < 16; ++i) {
+		_channel_dropdown.add_menu_elem (Gtk::Menu_Helpers::MenuElem (std::to_string (i + 1), [this, i] () { set_channel (i); }));
+	}
+	_channel_dropdown.set_name ("generic button");
+	_channel_dropdown.set_text ("1");
+	ArdourWidgets::set_tooltip (_channel_dropdown, _("MIDI channel of the notes the chord track plays (and of the pads)"));
+	out->pack_start (_channel_dropdown, false, false);
+	Gtk::Label* vl = manage (new Gtk::Label ());
+	vl->set_markup (std::string ("<span foreground='#9aa3ad'>") + _("Velocity") + "</span>");
+	out->pack_start (*vl, false, false, 6);
+	_velocity_spin.set_digits (0);
+	_velocity_spin.set_numeric (true);
+	_velocity_spin.set_width_chars (4);
+	ArdourWidgets::set_tooltip (_velocity_spin, _("Velocity of the notes the chord track plays (1 .. 127), also used by Render Chords to MIDI"));
+	_velocity_adj.signal_value_changed ().connect (sigc::mem_fun (*this, &ChordEditorPanel::velocity_changed));
+	out->pack_start (_velocity_spin, false, false);
+	pack_start (*out, false, false, 2);
+
 	_lane.set_history (&PublicEditor::instance ().history ());
 	_lane_scroller.set_policy (Gtk::POLICY_AUTOMATIC, Gtk::POLICY_NEVER);
 	_lane_scroller.add (_lane);
@@ -117,6 +147,7 @@ ChordEditorPanel::set_region (std::shared_ptr<MidiTrack> track, std::shared_ptr<
 		_pads.set_key (root, scale);
 	}
 	_lane.set_region (region);
+	output_from_track ();
 }
 
 void
@@ -213,4 +244,44 @@ ChordEditorWindow::session_going_away ()
 		_instance = 0;
 	}
 	delete_when_idle (this);
+}
+
+void
+ChordEditorPanel::output_from_track ()
+{
+	std::shared_ptr<ChordGenerator> g = _track ? _track->chord_generator () : std::shared_ptr<ChordGenerator> ();
+	_updating_output = true;
+	const int ch = g ? g->channel () : 0;
+	_channel_dropdown.set_text (std::to_string (ch + 1));
+	_velocity_adj.set_value (g ? g->velocity () : 100);
+	_pads.set_channel (ch);
+	_updating_output = false;
+}
+
+void
+ChordEditorPanel::set_channel (int ch)
+{
+	std::shared_ptr<ChordGenerator> g = _track ? _track->chord_generator () : std::shared_ptr<ChordGenerator> ();
+	if (!g) {
+		return;
+	}
+	g->set_channel ((uint8_t) ch);
+	_channel_dropdown.set_text (std::to_string (ch + 1));
+	_pads.set_channel (ch);
+	if (Session* s = ARDOUR_UI::instance ()->the_session ()) {
+		s->set_dirty ();
+	}
+}
+
+void
+ChordEditorPanel::velocity_changed ()
+{
+	std::shared_ptr<ChordGenerator> g = _track ? _track->chord_generator () : std::shared_ptr<ChordGenerator> ();
+	if (_updating_output || !g) {
+		return;
+	}
+	g->set_velocity ((uint8_t) lrint (_velocity_adj.get_value ()));
+	if (Session* s = ARDOUR_UI::instance ()->the_session ()) {
+		s->set_dirty ();
+	}
 }
