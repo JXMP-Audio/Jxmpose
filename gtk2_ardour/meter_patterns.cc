@@ -55,18 +55,32 @@ sigc::signal<void, int, std::shared_ptr<ARDOUR::RouteGroup>, ARDOUR::MeterType> 
 
 /* pattern cache */
 
+/* A pattern is drawn for the size of the widget it was first drawn in.
+ * Strips of the same kind can differ in height (the editor-mixer strip,
+ * folded sections above the fader, a strip drawn before its final
+ * allocation), so the size is part of the key: otherwise one strip could
+ * reuse a scale drawn for another height and the scale would not match
+ * its fader (e.g. starting halfway down). */
 struct MeterMatricsMapKey {
-	MeterMatricsMapKey (std::string n, MeterType t, int dt)
+	MeterMatricsMapKey (std::string n, MeterType t, int dt, int w, int h)
 		: _n(n)
 		, _t(t)
 		, _dt(dt)
+		, _w(w)
+		, _h(h)
 	{}
 	inline bool operator<(const MeterMatricsMapKey& rhs) const {
-		return (_n < rhs._n) || (_n == rhs._n && _t < rhs._t) || (_n == rhs._n && _t == rhs._t && _dt < rhs._dt);
+		if (_n != rhs._n) { return _n < rhs._n; }
+		if (_t != rhs._t) { return _t < rhs._t; }
+		if (_dt != rhs._dt) { return _dt < rhs._dt; }
+		if (_w != rhs._w) { return _w < rhs._w; }
+		return _h < rhs._h;
 	}
 	std::string _n;
 	MeterType _t;
 	int _dt;
+	int _w;
+	int _h;
 };
 
 namespace ArdourMeter {
@@ -75,6 +89,20 @@ namespace ArdourMeter {
 
 static ArdourMeter::MetricPatternMap ticks_patterns;
 static ArdourMeter::MetricPatternMap metric_patterns;
+
+/* every size a strip passed through while being resized gets a pattern:
+ * start over when there are many */
+static void
+limit_pattern_cache (ArdourMeter::MetricPatternMap& m)
+{
+	if (m.size () < 128) {
+		return;
+	}
+	for (ArdourMeter::MetricPatternMap::iterator i = m.begin (); i != m.end (); ++i) {
+		cairo_pattern_destroy (i->second);
+	}
+	m.clear ();
+}
 
 
 const std::string
@@ -1053,11 +1081,15 @@ ArdourMeter::meter_expose_ticks (GdkEventExpose *ev, MeterType type, std::vector
 	gdk_cairo_rectangle (cr, &ev->area);
 	cairo_clip (cr);
 
+	gint width, height;
+	win->get_size (width, height);
+
 	cairo_pattern_t* pattern;
-	const MeterMatricsMapKey key (mta->get_name(), type, types_to_bit(types));
+	const MeterMatricsMapKey key (mta->get_name(), type, types_to_bit(types), width, height);
 	MetricPatternMap::iterator i = ticks_patterns.find (key);
 
 	if (i == ticks_patterns.end()) {
+		limit_pattern_cache (ticks_patterns);
 		pattern = meter_render_ticks (*mta, type, types);
 		ticks_patterns[key] = pattern;
 	} else {
@@ -1066,9 +1098,6 @@ ArdourMeter::meter_expose_ticks (GdkEventExpose *ev, MeterType type, std::vector
 
 	cairo_move_to (cr, 0, 0);
 	cairo_set_source (cr, pattern);
-
-	gint width, height;
-	win->get_size (width, height);
 
 	cairo_rectangle (cr, 0, 0, width, height);
 	cairo_fill (cr);
@@ -1091,11 +1120,15 @@ ArdourMeter::meter_expose_metrics (GdkEventExpose *ev, MeterType type, std::vect
 	gdk_cairo_rectangle (cr, &ev->area);
 	cairo_clip (cr);
 
+	gint width, height;
+	win->get_size (width, height);
+
 	cairo_pattern_t* pattern;
-	const MeterMatricsMapKey key (mma->get_name(), type, types_to_bit(types));
+	const MeterMatricsMapKey key (mma->get_name(), type, types_to_bit(types), width, height);
 	MetricPatternMap::iterator i = metric_patterns.find (key);
 
 	if (i == metric_patterns.end()) {
+		limit_pattern_cache (metric_patterns);
 		pattern = meter_render_metrics (*mma, type, types);
 		metric_patterns[key] = pattern;
 	} else {
@@ -1104,8 +1137,6 @@ ArdourMeter::meter_expose_metrics (GdkEventExpose *ev, MeterType type, std::vect
 
 	cairo_move_to (cr, 0, 0);
 
-	gint width, height;
-	win->get_size (width, height);
 #ifdef NO_OVERSAMPLE
 	cairo_set_source (cr, pattern);
 	cairo_rectangle (cr, 0, 0, width, height);
