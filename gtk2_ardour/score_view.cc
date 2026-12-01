@@ -4596,14 +4596,14 @@ ScoreView::add_dynamic (Dynamic dy)
 	if (t < _r_start || t >= _r_end) {
 		return;
 	}
-	int64_t const near = grid / 2;
+	int64_t const tol = grid / 2; /* not "near": a macro on Windows */
 	edit_marks (string_compose (_("dynamic %1"), dynamic_text (dy)), [&] (std::vector<DynMark>& d, std::vector<Hairpin>& h) {
-		d.erase (std::remove_if (d.begin (), d.end (), [&] (DynMark const& m) { return std::abs (m.tick - t) < near; }), d.end ());
+		d.erase (std::remove_if (d.begin (), d.end (), [&] (DynMark const& m) { return std::abs (m.tick - t) < tol; }), d.end ());
 		DynMark const m = { t, (int) dy };
 		d.push_back (m);
 		/* a hairpin running over it ends there */
 		for (auto& p : h) {
-			if (p.start < t - near && p.end > t) {
+			if (p.start < t - tol && p.end > t) {
 				p.end = t;
 			}
 		}
