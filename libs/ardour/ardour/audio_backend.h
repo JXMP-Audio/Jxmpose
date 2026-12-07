@@ -316,6 +316,24 @@ public:
 		return false;
 	}
 
+	/** Ask the selected device for the settings that are made in the device
+	 * itself or in its control panel.
+	 * @param rate current sample rate, 0 if not known
+	 * @param bufsize buffer size the device prefers now
+	 * @return true if the device was able to tell. available_buffer_sizes ()
+	 * is up to date after that.
+	 */
+	virtual bool device_settings (float& /*rate*/, uint32_t& /*bufsize*/)
+	{
+		return false;
+	}
+
+	/** @return true if the running device reported changed settings since the last call */
+	virtual bool device_settings_changed ()
+	{
+		return false;
+	}
+
 	/**
 	 * @return true if backend supports a blocking or buffered mode, false by
 	 * default unless implemented by a derived class.

@@ -1,0 +1,181 @@
+diff --git a/include/pa_asio.h b/include/pa_asio.h
+index 27cbd3b..0168f34 100644
+--- a/include/pa_asio.h
++++ b/include/pa_asio.h
+@@ -87,6 +87,23 @@ PaError PaAsio_GetAvailableBufferSizes( PaDeviceIndex device,
+ PaError PaAsio_ShowControlPanel( PaDeviceIndex device, void* systemSpecific );
+ 
+ 
++/* added by JXMPOSE */
++#define PA_ASIO_HAS_CURRENT_SETTINGS 1
++
++/** Ask the driver for the sample rate and buffer size that are set now, e.g. in
++ its control panel. Also updates what PaAsio_GetAvailableBufferSizes returns.
++ Works with no ASIO stream open, or with one open on the same device.
++
++ @param sampleRate receives the current sample rate, 0 if the driver does not know it
++*/
++PaError PaAsio_GetCurrentSettings( PaDeviceIndex device, double *sampleRate, long *preferredBufferSizeFrames );
++
++/** A number that changes when the driver of the open stream reports a change of
++ its settings (reset request, sample rate).
++*/
++unsigned long PaAsio_GetDriverChangeCount( void );
++
++
+ 
+ 
+ /** Retrieve a pointer to a string containing the name of the specified
+diff --git a/src/hostapi/asio/pa_asio.cpp b/src/hostapi/asio/pa_asio.cpp
+index ad5c3db..6b9eb95 100644
+--- a/src/hostapi/asio/pa_asio.cpp
++++ b/src/hostapi/asio/pa_asio.cpp
+@@ -203,6 +203,9 @@ static int BlockingIoPaCallback(const void                     *inputBuffer    ,
+ static void bufferSwitch(long index, ASIOBool processNow);
+ static ASIOTime *bufferSwitchTimeInfo(ASIOTime *timeInfo, long index, ASIOBool processNow);
+ static void sampleRateChanged(ASIOSampleRate sRate);
++
++/* how often a driver reported changed settings, see PaAsio_GetDriverChangeCount() */
++static volatile LONG driverChangeCount_ = 0;
+ static long asioMessages(long selector, long value, void* message, double* opt);
+ 
+ static ASIOCallbacks asioCallbacks_ =
+@@ -3172,6 +3175,8 @@ previousTime = paTimeInfo.currentTime;
+ 
+ static void sampleRateChanged(ASIOSampleRate sRate)
+ {
++    InterlockedIncrement( &driverChangeCount_ );
++
+     // TAKEN FROM THE ASIO SDK
+     // do whatever you need to do if the sample rate changed
+     // usually this only happens during external sync.
+@@ -3211,6 +3216,7 @@ static long asioMessages(long selector, long value, void* message, double* opt)
+ 
+         case kAsioBufferSizeChange:
+             //printf("kAsioBufferSizeChange \n");
++            InterlockedIncrement( &driverChangeCount_ );
+             break;
+ 
+         case kAsioResetRequest:
+@@ -3225,6 +3231,7 @@ static long asioMessages(long selector, long value, void* message, double* opt)
+                 http://www.portaudio.com/trac/ticket/108
+             */
+             //asioDriverInfo.stopped;  // In this sample the processing will just stop
++            InterlockedIncrement( &driverChangeCount_ );
+             ret = 1L;
+             break;
+ 
+@@ -4045,6 +4052,19 @@ PaError PaAsio_ShowControlPanel( PaDeviceIndex device, void* systemSpecific )
+     */
+ 
+     asioHostApi = (PaAsioHostApiRepresentation*)hostApi;
++    if( asioHostApi->openAsioDeviceIndex == hostApiDevice )
++    {
++        /* the driver is loaded and initialized already */
++        asioError = ASIOControlPanel();
++        if( asioError != ASE_OK )
++        {
++            result = paUnanticipatedHostError;
++            PA_ASIO_SET_LAST_ASIO_ERROR( asioError );
++        }
++        PaWinUtil_CoUninitialize( paASIO, &comInitializationResult );
++        return result;
++    }
++
+     if( asioHostApi->openAsioDeviceIndex != paNoDevice )
+     {
+         result = paDeviceUnavailable;
+@@ -4117,6 +4137,93 @@ error:
+ }
+ 
+ 
++unsigned long PaAsio_GetDriverChangeCount( void )
++{
++    return (unsigned long)driverChangeCount_;
++}
++
++
++PaError PaAsio_GetCurrentSettings( PaDeviceIndex device, double *sampleRate, long *preferredBufferSizeFrames )
++{
++    PaError result;
++    PaUtilHostApiRepresentation *hostApi;
++    PaDeviceIndex hostApiDevice;
++    PaAsioHostApiRepresentation *asioHostApi;
++    PaAsioDeviceInfo *asioDeviceInfo;
++    PaWinUtilComInitializationResult comInitializationResult;
++    ASIOSampleRate rate = 0.;
++    ASIOError asioError;
++    bool loaded = false;
++
++    /* some drivers write past the end, see InitPaDeviceInfoFromAsioDriver() */
++    union _tag_local {
++        PaAsioDriverInfo info;
++        char _padding[4096];
++    } driver;
++
++    result = PaUtil_GetHostApiRepresentation( &hostApi, paASIO );
++    if( result != paNoError )
++        return result;
++
++    result = PaUtil_DeviceIndexToHostApiDeviceIndex( &hostApiDevice, device, hostApi );
++    if( result != paNoError )
++        return result;
++
++    asioHostApi = (PaAsioHostApiRepresentation*)hostApi;
++    asioDeviceInfo = (PaAsioDeviceInfo*)hostApi->deviceInfos[hostApiDevice];
++
++    /* only one ASIO driver can be open at a time */
++    if( asioHostApi->openAsioDeviceIndex != paNoDevice
++            && asioHostApi->openAsioDeviceIndex != hostApiDevice )
++        return paDeviceUnavailable;
++
++    /* we might be in another thread */
++    result = PaWinUtil_CoInitialize( paASIO, &comInitializationResult );
++    if( result != paNoError )
++        return result;
++
++    if( asioHostApi->openAsioDeviceIndex == paNoDevice )
++    {
++        result = LoadAsioDriver( asioHostApi, asioDeviceInfo->commonDeviceInfo.name,
++                &driver.info, asioHostApi->systemSpecific );
++        loaded = ( result == paNoError );
++    }
++    else
++    {
++        asioError = ASIOGetBufferSize( &driver.info.bufferMinSize, &driver.info.bufferMaxSize,
++                &driver.info.bufferPreferredSize, &driver.info.bufferGranularity );
++        if( asioError != ASE_OK )
++        {
++            result = paUnanticipatedHostError;
++            PA_ASIO_SET_LAST_ASIO_ERROR( asioError );
++        }
++    }
++
++    if( result == paNoError )
++    {
++        asioError = ASIOGetSampleRate( &rate );
++        if( asioError != ASE_OK )
++            rate = 0.; /* not known, e.g. no external clock */
++
++        /* for PaAsio_GetAvailableBufferSizes() */
++        asioDeviceInfo->minBufferSize = driver.info.bufferMinSize;
++        asioDeviceInfo->maxBufferSize = driver.info.bufferMaxSize;
++        asioDeviceInfo->preferredBufferSize = driver.info.bufferPreferredSize;
++        asioDeviceInfo->bufferGranularity = driver.info.bufferGranularity;
++
++        *sampleRate = rate;
++        *preferredBufferSizeFrames = driver.info.bufferPreferredSize;
++    }
++
++    if( loaded )
++        UnloadAsioDriver();
++
++    PaWinUtil_CoUninitialize( paASIO, &comInitializationResult );
++
++    return result;
++}
++
++
+ PaError PaAsio_GetInputChannelName( PaDeviceIndex device, int channelIndex,
+         const char** channelName )
+ {

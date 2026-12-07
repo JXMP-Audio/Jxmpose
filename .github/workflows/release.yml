@@ -146,6 +146,8 @@ jobs:
         run: |
           mkdir -p ../pa && cd ../pa
           git init -q . && git fetch -q --depth 1 https://github.com/PortAudio/portaudio.git "$PA_COMMIT" && git checkout -q FETCH_HEAD
+          # reading the settings of the ASIO control panel (sample rate, buffer size)
+          git apply --verbose "$(cygpath -u "$GITHUB_WORKSPACE")/tools/x-win/portaudio-asio-settings.patch"
           mkdir -p build && curl -fsSL -o asio.zip https://www.steinberg.net/asiosdk
           unzip -q asio.zip -d build   # build/ASIOSDK (Windows ignores case: FindASIO looks for asiosdk*)
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$MINGW_PREFIX" \

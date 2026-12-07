@@ -350,6 +350,18 @@ private:
 
 	void on_show ();
 	void on_map ();
+	bool on_focus_in_event (GdkEventFocus*);
+
+	/* settings made in the control panel of the audio interface */
+	void sync_with_device (bool use_device_rate);
+	void note_device_settings ();
+	void check_running_device ();
+
+	sigc::connection _device_check_connection;
+	std::string      _seen_device;
+	float            _seen_rate;
+	uint32_t         _seen_bufsize;
+	bool             _device_change_pending;
 	void on_monitor_expand ();
 	void on_latency_expand ();
 	void config_parameter_changed (std::string const&);

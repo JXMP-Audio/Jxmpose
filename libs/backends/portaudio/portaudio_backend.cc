@@ -173,6 +173,18 @@ PortAudioBackend::update_devices ()
 	return _pcmio->update_devices();
 }
 
+bool
+PortAudioBackend::device_settings (float& rate, uint32_t& bufsize)
+{
+	return _pcmio->current_device_settings (name_to_id (_input_audio_device), rate, bufsize);
+}
+
+bool
+PortAudioBackend::device_settings_changed ()
+{
+	return _pcmio->device_settings_changed ();
+}
+
 void
 PortAudioBackend::set_use_buffered_io (bool use_buffered_io)
 {

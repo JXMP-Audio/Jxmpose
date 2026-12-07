@@ -46,6 +46,7 @@
 #include "ardour/mtdm.h"
 #include "ardour/profile.h"
 #include "ardour/rc_configuration.h"
+#include "ardour/session.h"
 #include "ardour/types.h"
 
 #include "pbd/convert.h"
@@ -60,6 +61,7 @@
 #include "pbd/i18n.h"
 #include "public_editor.h"
 #include "splash.h"
+#include "timers.h"
 #include "ui_config.h"
 #include "utils.h"
 
@@ -121,6 +123,9 @@ EngineControl::EngineControl ()
 	, ignore_changes (0)
 	, ignore_device_changes (0)
 	, _desired_sample_rate (0)
+	, _seen_rate (0)
+	, _seen_bufsize (0)
+	, _device_change_pending (false)
 	, started_at_least_once (false)
 	, queue_device_changed (false)
 	, _have_control (true)
@@ -344,6 +349,7 @@ EngineControl::EngineControl ()
 	ARDOUR::AudioEngine::instance ()->Running.connect (running_connection, MISSING_INVALIDATOR, std::bind (&EngineControl::engine_running, this), gui_context ());
 	ARDOUR::AudioEngine::instance ()->Stopped.connect (stopped_connection, MISSING_INVALIDATOR, std::bind (&EngineControl::engine_stopped, this), gui_context ());
 	ARDOUR::AudioEngine::instance ()->Halted.connect (stopped_connection, MISSING_INVALIDATOR, std::bind (&EngineControl::engine_stopped, this), gui_context ());
+	_device_check_connection = Timers::second_connect (sigc::mem_fun (*this, &EngineControl::check_running_device));
 	ARDOUR::AudioEngine::instance ()->DeviceListChanged.connect (devicelist_connection, MISSING_INVALIDATOR, std::bind (&EngineControl::device_list_changed, this), gui_context ());
 
 	config_parameter_changed ("try-autostart-engine");
@@ -488,6 +494,148 @@ EngineControl::on_map ()
 		set_type_hint (Gdk::WINDOW_TYPE_HINT_UTILITY);
 	}
 	ArdourDialog::on_map ();
+}
+
+bool
+EngineControl::on_focus_in_event (GdkEventFocus* ev)
+{
+	/* back from the control panel of the audio interface, perhaps */
+	sync_with_device (false);
+	return ArdourDialog::on_focus_in_event (ev);
+}
+
+/** Take over what was set in the control panel of the audio interface while
+ * the engine is stopped.
+ *
+ * @param use_device_rate show the device's sample rate even if it did not
+ * change since the last look. Not while the dialog is in use: that would undo
+ * the user's choice.
+ *
+ * The rate of a project always wins over the one of the device.
+ */
+void
+EngineControl::sync_with_device (bool use_device_rate)
+{
+	std::shared_ptr<ARDOUR::AudioBackend> backend = ARDOUR::AudioEngine::instance ()->current_backend ();
+
+	if (!backend || !_have_control || lm_running || ARDOUR::AudioEngine::instance ()->running ()) {
+		return;
+	}
+
+	std::string const prev_device  = _seen_device;
+	float const       prev_rate    = _seen_rate;
+	uint32_t const    prev_bufsize = _seen_bufsize;
+
+	note_device_settings ();
+
+	if (_seen_bufsize == 0) {
+		return; /* the device does not tell */
+	}
+
+	bool const same_device = prev_device == _seen_device && prev_bufsize != 0;
+
+	PBD::Unwinder<uint32_t> protect_ignore_changes (ignore_changes, ignore_changes + 1);
+	SignalBlocker           blocker (*this, "sync_with_device");
+
+	set_buffersize_popdown_strings ();
+	if (same_device && _seen_bufsize != prev_bufsize) {
+		set_active_text_if_present (buffer_size_combo, bufsize_as_string (_seen_bufsize));
+	}
+
+	if (_seen_rate > 0 && 0 == _desired_sample_rate && !ARDOUR_UI::instance ()->the_session ()) {
+		if (use_device_rate || (same_device && _seen_rate != prev_rate)) {
+			set_active_text_if_present (sample_rate_combo, rate_as_string (_seen_rate));
+		}
+	}
+
+	show_buffer_duration ();
+}
+
+void
+EngineControl::note_device_settings ()
+{
+	std::shared_ptr<ARDOUR::AudioBackend> backend = ARDOUR::AudioEngine::instance ()->current_backend ();
+
+	float    rate    = 0;
+	uint32_t bufsize = 0;
+
+	if (!backend || !backend->device_settings (rate, bufsize)) {
+		rate    = 0;
+		bufsize = 0;
+	}
+
+	_seen_device  = backend ? backend->input_device_name () : std::string ();
+	_seen_rate    = rate;
+	_seen_bufsize = bufsize;
+}
+
+/** The control panel was used while the engine runs: restart it with the new settings */
+void
+EngineControl::check_running_device ()
+{
+	std::shared_ptr<ARDOUR::AudioBackend> backend = ARDOUR::AudioEngine::instance ()->current_backend ();
+
+	if (!backend || !_have_control || lm_running || !ARDOUR::AudioEngine::instance ()->running ()) {
+		return;
+	}
+
+	if (backend->device_settings_changed ()) {
+		_device_change_pending = true;
+	}
+
+	if (!_device_change_pending) {
+		return;
+	}
+
+	ARDOUR::Session* session = ARDOUR_UI::instance ()->the_session ();
+
+	if (session && session->actively_recording ()) {
+		return; /* not now, the recording would end */
+	}
+
+	_device_change_pending = false;
+
+	uint32_t const prev_bufsize = _seen_bufsize;
+
+	note_device_settings ();
+
+	if (_seen_bufsize == 0) {
+		return;
+	}
+
+	/* drivers also report changes that we made ourselves by starting */
+	bool const new_bufsize = prev_bufsize != 0 && _seen_bufsize != prev_bufsize;
+	bool const new_rate    = _seen_rate > 0 && rintf (_seen_rate) != rintf (backend->sample_rate ());
+
+	if (!new_bufsize && !new_rate) {
+		return;
+	}
+
+	float const    device_rate    = _seen_rate;
+	uint32_t const device_bufsize = _seen_bufsize;
+
+	if (!stop_engine ()) {
+		return;
+	}
+
+	{
+		PBD::Unwinder<uint32_t> protect_ignore_changes (ignore_changes, ignore_changes + 1);
+		SignalBlocker           blocker (*this, "check_running_device");
+
+		set_buffersize_popdown_strings ();
+		if (new_bufsize) {
+			set_active_text_if_present (buffer_size_combo, bufsize_as_string (device_bufsize));
+		}
+		if (new_rate && !session) {
+			set_active_text_if_present (sample_rate_combo, rate_as_string (device_rate));
+		}
+		show_buffer_duration ();
+	}
+
+	if (start_engine () && new_rate && session) {
+		warning << string_compose (_("The audio interface was switched to %1, but the project uses %2: it was set back."),
+		                           rate_as_string (device_rate), rate_as_string (get_rate ())) << endmsg;
+	}
 }
 
 void
@@ -730,6 +878,7 @@ EngineControl::attach_stream_button (int row)
 
 EngineControl::~EngineControl ()
 {
+	_device_check_connection.disconnect ();
 	ignore_changes = true;
 }
 
@@ -1496,6 +1645,12 @@ EngineControl::set_buffersize_popdown_strings ()
 
 	set_popdown_strings (buffer_size_combo, s);
 
+	if (s.size () == 1 && !backend->control_app_name ().empty ()) {
+		set_tooltip (buffer_size_combo, _("The driver of this audio interface only allows to change the buffer size in its control panel (Device Control Panel). The change shows up here."));
+	} else {
+		set_tooltip (buffer_size_combo, "");
+	}
+
 	if (!s.empty ()) {
 		if (std::find (bs.begin (), bs.end (), previous_size) != bs.end ()) {
 			buffer_size_combo.set_active_text (bufsize_as_string (previous_size));
@@ -2009,6 +2164,8 @@ EngineControl::maybe_display_saved_state ()
 		input_latency.set_value (0);
 		output_latency.set_value (0);
 	}
+
+	sync_with_device (true);
 }
 
 XMLNode&
@@ -2730,6 +2887,9 @@ EngineControl::control_app_button_clicked ()
 	}
 
 	backend->launch_control_app ();
+
+	/* some panels only return when they are closed; for others see on_focus_in_event () */
+	sync_with_device (false);
 }
 
 void
@@ -3312,6 +3472,11 @@ EngineControl::engine_running ()
 
 	connect_disconnect_button.set_label (string_compose (_("Disconnect from %1"), backend->name ()));
 	connect_disconnect_button.show ();
+
+	/* what the driver reported so far was caused by starting it */
+	backend->device_settings_changed ();
+	_device_change_pending = false;
+	note_device_settings ();
 
 	started_at_least_once = true;
 	if (_have_control) {

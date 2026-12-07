@@ -108,6 +108,8 @@ class PortAudioBackend : public AudioBackend, public PortEngineSharedImpl {
 
 		bool can_request_update_devices () { return true; }
 		bool update_devices ();
+		bool device_settings (float& rate, uint32_t& bufsize);
+		bool device_settings_changed ();
 
 		bool can_use_buffered_io () { return true; }
 		void set_use_buffered_io (bool);

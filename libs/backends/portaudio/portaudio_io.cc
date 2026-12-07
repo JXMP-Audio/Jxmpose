@@ -48,6 +48,7 @@ PortAudioIO::PortAudioIO ()
 	, _input_buffer (0)
 	, _output_buffer (0)
 	, _cur_sample_rate (0)
+	, _driver_change_count (0)
 	, _cur_input_latency (0)
 	, _cur_output_latency (0)
 	, _host_api_index(-1)
@@ -90,6 +91,44 @@ PortAudioIO::launch_control_app (int device_id)
 		    "Unable to show control panel for device with index %1\n", device_id));
 	}
 #endif
+}
+
+bool
+PortAudioIO::current_device_settings (int device_id, float& rate, uint32_t& bufsize)
+{
+	/* needs tools/x-win/portaudio-asio-settings.patch */
+#if defined WITH_ASIO && defined PA_ASIO_HAS_CURRENT_SETTINGS
+	if (device_id < 0 || !pa_initialize () || get_current_host_api_type () != paASIO) {
+		return false;
+	}
+
+	double sr = 0;
+	long   bs = 0;
+
+	if (PaAsio_GetCurrentSettings (device_id, &sr, &bs) != paNoError || bs <= 0) {
+		DEBUG_AUDIO (string_compose ("Unable to get the current settings of device %1\n", device_id));
+		return false;
+	}
+
+	rate    = sr;
+	bufsize = bs;
+	return true;
+#else
+	return false;
+#endif
+}
+
+bool
+PortAudioIO::device_settings_changed ()
+{
+#if defined WITH_ASIO && defined PA_ASIO_HAS_CURRENT_SETTINGS
+	unsigned long const n = PaAsio_GetDriverChangeCount ();
+	if (n != _driver_change_count) {
+		_driver_change_count = n;
+		return true;
+	}
+#endif
+	return false;
 }
 
 void

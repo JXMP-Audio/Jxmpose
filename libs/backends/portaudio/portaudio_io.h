@@ -70,6 +70,10 @@ public:
 	std::string control_app_name (int device_id) const;
 	void launch_control_app (int device_id);
 
+	/* settings made in the control panel of an ASIO device */
+	bool current_device_settings (int device_id, float& rate, uint32_t& bufsize);
+	bool device_settings_changed ();
+
 	PaErrorCode open_blocking_stream(int device_input,
 	                                 int device_output,
 	                                 double sample_rate,
@@ -146,6 +150,7 @@ private: // Data
 	float *_output_buffer;
 
 	double _cur_sample_rate;
+	unsigned long _driver_change_count;
 	uint32_t _cur_input_latency;
 	uint32_t _cur_output_latency;
 
