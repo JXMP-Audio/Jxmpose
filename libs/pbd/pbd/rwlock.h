@@ -18,9 +18,7 @@
 
 #pragma once
 
-#include <map>
 #include <shared_mutex>
-#include <thread>
 
 #include "pbd/libpbd_visibility.h"
 
@@ -69,47 +67,17 @@ public:
 	}
 
 private:
-	class shared_recursive_mutex : public std::shared_mutex
+	/** A thread that already is a reader may become one again, even while a
+	 * writer is waiting. How often it has the lock is kept by every thread for
+	 * itself (see rwlock.cc): readers hold the lock at the same time, so they
+	 * must not write to anything they share.
+	 */
+	class LIBPBD_API shared_recursive_mutex : public std::shared_mutex
 	{
 	public:
-		void lock_shared ()
-		{
-			std::thread::id id = std::this_thread::get_id ();
-			if (_count[id] > 0) {
-				++_count[id];
-			} else {
-				std::shared_mutex::lock_shared ();
-				_count[id] = 1;
-			}
-		}
-
-		bool try_lock_shared ()
-		{
-			std::thread::id id = std::this_thread::get_id ();
-			if (_count[id] > 0) {
-				++_count[id];
-				return true;
-			} else if (std::shared_mutex::try_lock_shared ()) {
-				_count[id] = 1;
-				return true;
-			} else {
-				return false;
-			}
-		}
-
-		void unlock_shared ()
-		{
-			std::thread::id id = std::this_thread::get_id ();
-			if (_count[id] > 1) {
-				--_count[id];
-			} else {
-				_count[id] = 0;
-				std::shared_mutex::unlock_shared ();
-			}
-		}
-
-	private:
-		std::map<std::thread::id, unsigned int> _count;
+		void lock_shared ();
+		bool try_lock_shared ();
+		void unlock_shared ();
 	};
 
 	RWLock (const RWLock&)            = delete;
