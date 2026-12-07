@@ -242,7 +242,7 @@ drift_curve (Analysis const& a, Note const& n, samplepos_t& f0)
 
 namespace {
 const char     cache_magic[4] = { 'J', 'X', 'N', 'E' };
-const uint32_t cache_version  = 2; /* 2: finds quiet notes, too */
+const uint32_t cache_version  = 3; /* 2: finds quiet notes, 3: low notes and audio without a pitch, too */
 
 template <typename T>
 void
@@ -307,6 +307,7 @@ save_analysis (std::string const& file, std::string const& key, Analysis const& 
 		put<float> (b, n.gain);
 		put<float> (b, n.formant);
 		put<float> (b, n.trans);
+		put<uint8_t> (b, n.noise);
 	}
 	/* g_file_set_contents () writes a temporary file and renames it: never a half written cache */
 	GError* err = 0;
@@ -347,8 +348,10 @@ load_analysis (std::string const& file, std::string const& key, Analysis& a)
 		for (uint64_t i = 0; ok && i < n; ++i) {
 			Note    note;
 			int64_t s, e, os, oe;
+			uint8_t noise = 0;
 			ok = r.get (s) && r.get (e) && r.get (os) && r.get (oe) && r.get (note.pitch) && r.get (note.shift)
-			     && r.get (note.drift) && r.get (note.gain) && r.get (note.formant) && r.get (note.trans);
+			     && r.get (note.drift) && r.get (note.gain) && r.get (note.formant) && r.get (note.trans) && r.get (noise);
+			note.noise  = noise;
 			note.start  = s;
 			note.end    = e;
 			note.ostart = os;
@@ -427,15 +430,315 @@ analyse (SourceRange const& range, Analysis& a, Progress* progress)
 	return rv;
 }
 
+namespace {
+/* what one run of pYIN found; frames as in Analysis */
+struct Pass {
+	vector<float> midi;    /* 0 = unvoiced */
+	vector<float> guess;   /* the likeliest pitch of unvoiced frames, 0 = none */
+	vector<Note>  notes;   /* from 0, not from Analysis::origin */
+};
+} // namespace
+
+/** @param low look an octave lower. pYIN knows no pitch below B1 (62 Hz), but a bass goes down to E1 and below:
+ *  it gets every second sample and is told the full rate, so it hears everything an octave higher. */
 static int
-analyse_audio (SourceRange const& range, Analysis& a, Progress* progress)
+pyin_pass (vector<float> const& mono, float sr, size_t hop, bool low, Pass& out, Progress* progress, float p0, float p1)
 {
 	using namespace Vamp;
 	using namespace Vamp::HostExt;
 
-	const float sr = range.sr;
+	const size_t  dec = low ? 2 : 1;
+	vector<float> half;
+	if (low) {
+		half.resize (mono.size () / 2 + 1, 0.f);
+		for (size_t i = 0; i < half.size (); ++i) {
+			const size_t c = 2 * i;
+			auto at = [&] (size_t k) { return k < mono.size () ? mono[k] : 0.f; };
+			half[i] = 0.5f * at (c) + 0.25f * (at (c + 1) + (c > 0 ? at (c - 1) : 0.f));
+		}
+	}
+	vector<float> const& x = low ? half : mono;
+
+	Vamp::Plugin* p = PluginLoader::getInstance ()->loadPlugin ("libardourvamppyin:pyin", sr, PluginLoader::ADAPT_ALL_SAFE);
+	if (!p) {
+		error << _("Edit Notes: the pitch analysis plugin (pYIN) could not be loaded") << endmsg;
+		return -1;
+	}
+	const size_t step  = hop / dec;
+	const size_t block = 2048;
+	p->setParameter ("lowampsuppression", low_level (x, step, block));
+	p->setParameter ("outputunvoiced", 2); /* as negative frequencies */
+	if (!p->initialise (1, step, block)) {
+		delete p;
+		error << _("Edit Notes: the pitch analysis could not start") << endmsg;
+		return -1;
+	}
+
+	int track_out = -1, notes_out = -1;
+	Vamp::Plugin::OutputList outs = p->getOutputDescriptors ();
+	for (size_t i = 0; i < outs.size (); ++i) {
+		if (outs[i].identifier == "smoothedpitchtrack") {
+			track_out = i;
+		} else if (outs[i].identifier == "notes") {
+			notes_out = i;
+		}
+	}
+
+	const size_t frames = mono.size () / hop + 1;
+	out.midi.assign (frames, 0.f);
+	out.guess.assign (frames, 0.f);
+	out.notes.clear ();
+
+	vector<float> buf (block);
+	for (size_t pos = 0; pos < x.size (); pos += step) {
+		const size_t n = std::min (block, x.size () - pos);
+		std::fill (buf.begin (), buf.end (), 0.f);
+		std::copy (x.begin () + pos, x.begin () + pos + n, buf.begin ());
+		const float* bp = &buf[0];
+		/* the pitch track and the notes come at the end */
+		p->process (&bp, RealTime::frame2RealTime (pos, sr));
+		if (progress && (pos / step) % 64 == 0) {
+			if (progress->cancelled ()) {
+				delete p;
+				return -1;
+			}
+			progress->set_progress (p0 + (p1 - p0) * 0.85 * pos / (double) x.size ());
+		}
+	}
+	Vamp::Plugin::FeatureSet all = p->getRemainingFeatures ();
+	delete p;
+	if (progress) {
+		progress->set_progress (p1);
+	}
+
+	auto pos_of = [&] (RealTime const& t) { return (samplepos_t) RealTime::realTime2Frame (t, sr) * (samplepos_t) dec; };
+	if (track_out >= 0) {
+		for (auto const& f : all[track_out]) {
+			if (f.values.empty () || f.values[0] == 0.f) {
+				continue;
+			}
+			const long fr = lrint (pos_of (f.timestamp) / (double) hop);
+			if (fr >= 0 && fr < (long) frames) {
+				(f.values[0] > 0 ? out.midi : out.guess)[fr] = hz_to_midi (std::fabs (f.values[0]) / dec);
+			}
+		}
+	}
+	if (notes_out >= 0) {
+		for (auto const& f : all[notes_out]) {
+			if (f.values.empty () || !f.hasDuration) {
+				continue;
+			}
+			/* pYIN's frames are centred, so the first note may start a little before 0 */
+			const samplepos_t s = std::max ((samplepos_t) 0, pos_of (f.timestamp));
+			const samplepos_t e = std::min ((samplepos_t) mono.size (), pos_of (f.timestamp) + pos_of (f.duration));
+			if (e - s < sr * 0.04) {
+				continue; /* blips */
+			}
+			Note n;
+			n.start = n.ostart = s;
+			n.end   = n.oend = e;
+			n.pitch = hz_to_midi (f.values[0] / dec);
+			out.notes.push_back (n);
+		}
+	}
+	return 0;
+}
+
+/* level of each frame (window of four hops from its start) */
+static vector<float>
+frame_levels (vector<float> const& x, size_t hop, size_t frames)
+{
+	vector<float> out (frames, 0.f);
+	for (size_t f = 0; f < frames; ++f) {
+		const size_t s   = f * hop;
+		const size_t e   = std::min (x.size (), s + hop * 4);
+		double       sum = 0;
+		for (size_t i = s; i < e; ++i) {
+			sum += x[i] * (double) x[i];
+		}
+		out[f] = e > s ? std::sqrt (sum / (e - s)) : 0.f;
+	}
+	return out;
+}
+
+/* frames that can be heard: not more than 26 dB below the loud parts */
+static vector<bool>
+audible_frames (vector<float> const& rms)
+{
+	vector<float> v;
+	for (auto r : rms) {
+		if (r > 1e-4f) { /* not the silence between the takes */
+			v.push_back (r);
+		}
+	}
+	vector<bool> out (rms.size (), false);
+	if (v.empty ()) {
+		return out;
+	}
+	const size_t n = v.size () * 9 / 10;
+	std::nth_element (v.begin (), v.begin () + n, v.end ());
+	for (size_t f = 0; f < rms.size (); ++f) {
+		out[f] = rms[f] > 1e-4f && rms[f] > v[n] * 0.05f;
+	}
+	return out;
+}
+
+static vector<bool>
+frames_in_notes (vector<Note> const& notes, size_t hop, size_t frames)
+{
+	vector<bool> in (frames, false);
+	for (auto const& n : notes) {
+		for (size_t f = n.start / hop; f < frames && (samplepos_t) (f * hop) < n.end; ++f) {
+			in[f] = true;
+		}
+	}
+	return in;
+}
+
+/* how much of what can be heard is in a note, 0 .. 1 */
+static double
+coverage (vector<Note> const& notes, vector<bool> const& audible, size_t hop)
+{
+	const vector<bool> in  = frames_in_notes (notes, hop, audible.size ());
+	size_t             all = 0, got = 0;
+	for (size_t f = 0; f < audible.size (); ++f) {
+		all += audible[f];
+		got += audible[f] && in[f];
+	}
+	return all ? got / (double) all : 1.0;
+}
+
+/* a good part of the notes is below what the normal run can find */
+static bool
+is_low (vector<Note> const& notes)
+{
+	double all = 0, low = 0;
+	for (auto const& n : notes) {
+		all += n.end - n.start;
+		low += n.pitch < 35.5f ? n.end - n.start : 0;
+	}
+	return low > all * 0.15;
+}
+
+/* what can be heard outside the notes, cut at the attacks */
+static void
+add_noise_notes (vector<float> const& mono, samplecnt_t sr, size_t hop, vector<bool> const& audible, Pass& pass)
+{
+	const size_t frames  = audible.size ();
+	const size_t min_len = std::max ((size_t) 2, (size_t) (sr * 6 / 100 / hop)); /* 60 ms */
+
+	/* attacks: a jump of the level, with the highs brought out (a hit over a ringing sound) */
+	vector<float> diff (mono.size (), 0.f);
+	for (size_t i = 1; i < mono.size (); ++i) {
+		diff[i] = mono[i] - mono[i - 1];
+	}
+	const vector<float> lv = frame_levels (diff, hop, frames);
+	vector<bool>        attack (frames, false);
+	size_t              last = 0;
+	for (size_t f = 4; f + 4 < frames; ++f) {
+		const float before = std::max (lv[f - 4], std::max (lv[f - 1], lv[f - 2]));
+		if (lv[f + 3] > 1.8f * before && (last == 0 || f - last >= min_len)) {
+			attack[f + 1] = true;
+			last          = f;
+		}
+	}
+
+	const vector<bool> in = frames_in_notes (pass.notes, hop, frames);
+	vector<Note>       found;
+	for (size_t f = 0; f < frames;) {
+		if (!audible[f] || in[f]) {
+			++f;
+			continue;
+		}
+		const size_t s     = f;
+		size_t       quiet = 0;
+		/* up to a note, an attack or a pause */
+		for (++f; f < frames && !in[f]; ++f) {
+			quiet = audible[f] ? 0 : quiet + 1;
+			if (quiet >= min_len || (attack[f] && f - s >= min_len)) {
+				break;
+			}
+		}
+		const size_t e = f - quiet;
+		if (e < s + min_len) {
+			continue;
+		}
+		vector<float> v;
+		for (size_t k = s; k < e; ++k) {
+			const float m = pass.midi[k] > 0 ? pass.midi[k] : pass.guess[k];
+			if (m > 0) {
+				v.push_back (m);
+			}
+		}
+		Note n;
+		n.noise = true;
+		n.start = n.ostart = s * hop;
+		n.end   = n.oend = std::min (mono.size (), e * hop);
+		n.pitch = 60;
+		if (!v.empty ()) {
+			std::nth_element (v.begin (), v.begin () + v.size () / 2, v.end ());
+			n.pitch = std::round (std::max (24.f, std::min (96.f, v[v.size () / 2])));
+		}
+		found.push_back (n);
+	}
+	/* frames are coarser than the edges of the notes */
+	add_missing_notes (pass.notes, found);
+}
+
+int
+analyse_mono (vector<float> const& mono, Analysis& a, Progress* progress)
+{
+	const size_t step = a.hop;
+	Pass         pass;
+	if (pyin_pass (mono, a.sr, step, false, pass, progress, 0.05, 0.5)) {
+		return -1;
+	}
+	const size_t frames = pass.midi.size ();
+	a.rms = frame_levels (mono, step, frames);
+
+	const vector<bool> audible = audible_frames (a.rms);
+	const double       found   = coverage (pass.notes, audible, step);
+	if (found < 0.8) {
+		/* a lot is missing: it may be a bass */
+		Pass low;
+		if (pyin_pass (mono, a.sr, step, true, low, progress, 0.5, 0.95)) {
+			return -1;
+		}
+		/* clearly more, or it is only the low beat of a chord */
+		if (is_low (low.notes) && coverage (low.notes, audible, step) > found + 0.15) {
+			std::swap (pass, low);
+		}
+	}
+	a.midi = pass.midi;
+	add_noise_notes (mono, a.sr, step, audible, pass);
+
+	const float peak = std::max (1e-9f, a.rms.empty () ? 0.f : *std::max_element (a.rms.begin (), a.rms.end ()));
+	for (auto& v : a.rms) {
+		v /= peak;
+	}
+
+	a.notes = pass.notes;
+	for (auto& n : a.notes) {
+		n.start += a.origin;
+		n.end   += a.origin;
+		n.ostart = n.start;
+		n.oend   = n.end;
+		if (!n.noise) {
+			/* the pitch centre: the median of the pitch track inside the note (pYIN's note value is rounded) */
+			n.pitch = median_pitch (a, n.start, n.end, n.pitch);
+		}
+	}
+	if (progress) {
+		progress->set_progress (1.0);
+	}
+	return 0;
+}
+
+static int
+analyse_audio (SourceRange const& range, Analysis& a, Progress* progress)
+{
 	a = Analysis ();
-	a.sr     = sr;
+	a.sr     = range.sr;
 	a.origin = range.start;
 	a.length = range.len;
 
@@ -456,126 +759,7 @@ analyse_audio (SourceRange const& range, Analysis& a, Progress* progress)
 		progress->set_progress (0.05);
 	}
 
-	Vamp::Plugin* p = PluginLoader::getInstance ()->loadPlugin ("libardourvamppyin:pyin", sr, PluginLoader::ADAPT_ALL_SAFE);
-	if (!p) {
-		error << _("Edit Notes: the pitch analysis plugin (pYIN) could not be loaded") << endmsg;
-		return -1;
-	}
-	size_t step  = p->getPreferredStepSize ();
-	size_t block = p->getPreferredBlockSize ();
-	if (step == 0) {
-		step = 256;
-	}
-	if (block == 0) {
-		block = 2048;
-	}
-	p->setParameter ("lowampsuppression", low_level (mono, step, block));
-	if (!p->initialise (1, step, block)) {
-		delete p;
-		error << _("Edit Notes: the pitch analysis could not start") << endmsg;
-		return -1;
-	}
-	a.hop = step;
-
-	int track_out = -1, notes_out = -1;
-	Vamp::Plugin::OutputList outs = p->getOutputDescriptors ();
-	for (size_t i = 0; i < outs.size (); ++i) {
-		if (outs[i].identifier == "smoothedpitchtrack") {
-			track_out = i;
-		} else if (outs[i].identifier == "notes") {
-			notes_out = i;
-		}
-	}
-
-	const size_t frames = a.length / step + 1;
-	a.midi.assign (frames, 0.f);
-	a.rms.assign (frames, 0.f);
-
-	vector<float> buf (block);
-	Vamp::Plugin::FeatureSet all;
-	for (samplecnt_t pos = 0; pos < a.length; pos += step) {
-		const samplecnt_t n = std::min ((samplecnt_t) block, a.length - pos);
-		std::fill (buf.begin (), buf.end (), 0.f);
-		std::copy (mono.begin () + pos, mono.begin () + pos + n, buf.begin ());
-		const float* bp = &buf[0];
-		Vamp::Plugin::FeatureSet fs = p->process (&bp, RealTime::frame2RealTime (pos, sr));
-		for (auto& f : fs) {
-			all[f.first].insert (all[f.first].end (), f.second.begin (), f.second.end ());
-		}
-		if (progress && (pos / step) % 64 == 0) {
-			if (progress->cancelled ()) {
-				delete p;
-				return -1;
-			}
-			progress->set_progress (0.05 + 0.8 * pos / (double) a.length);
-		}
-	}
-	if (progress) {
-		progress->set_progress (0.85);
-	}
-	Vamp::Plugin::FeatureSet rest = p->getRemainingFeatures ();
-	if (progress) {
-		progress->set_progress (0.97);
-	}
-	for (auto& f : rest) {
-		all[f.first].insert (all[f.first].end (), f.second.begin (), f.second.end ());
-	}
-	delete p;
-
-	/* level per frame (window of one hop, centred like pYIN's frames) */
-	float peak = 1e-9f;
-	for (size_t f = 0; f < frames; ++f) {
-		const samplepos_t s = f * step;
-		const samplepos_t e = std::min ((samplepos_t) a.length, s + (samplepos_t) step * 4);
-		double sum = 0;
-		for (samplepos_t i = s; i < e; ++i) {
-			sum += mono[i] * mono[i];
-		}
-		a.rms[f] = e > s ? std::sqrt (sum / (e - s)) : 0.f;
-		peak     = std::max (peak, a.rms[f]);
-	}
-	for (auto& v : a.rms) {
-		v /= peak;
-	}
-
-	if (track_out >= 0) {
-		for (auto const& f : all[track_out]) {
-			if (f.values.empty () || f.values[0] <= 0.f) {
-				continue;
-			}
-			const long fr = lrint (RealTime::realTime2Frame (f.timestamp, sr) / (double) step);
-			if (fr >= 0 && fr < (long) frames) {
-				a.midi[fr] = hz_to_midi (f.values[0]);
-			}
-		}
-	}
-
-	if (notes_out >= 0) {
-		for (auto const& f : all[notes_out]) {
-			if (f.values.empty () || !f.hasDuration) {
-				continue;
-			}
-			Note n;
-			/* pYIN's frames are centred, so the first note may start a little before 0 */
-			const samplepos_t s = std::max ((samplepos_t) 0, (samplepos_t) RealTime::realTime2Frame (f.timestamp, sr));
-			const samplepos_t e = std::min ((samplepos_t) a.length, (samplepos_t) (RealTime::realTime2Frame (f.timestamp, sr) + RealTime::realTime2Frame (f.duration, sr)));
-			if (e - s < sr * 0.04) {
-				continue; /* blips */
-			}
-			n.start = a.origin + s;
-			n.end   = a.origin + e;
-			n.ostart = n.start;
-			n.oend   = n.end;
-			/* the pitch centre: the median of the pitch track inside the note (pYIN's note value is rounded) */
-			n.pitch = median_pitch (a, n.start, n.end, hz_to_midi (f.values[0]));
-			a.notes.push_back (n);
-		}
-	}
-
-	if (progress) {
-		progress->set_progress (1.0);
-	}
-	return 0;
+	return analyse_mono (mono, a, progress);
 }
 
 static const char* const kNode = "JXNoteEdit";
@@ -598,6 +782,9 @@ notes_to_xml (vector<Note> const& notes)
 		if (n.trans_edited ()) {
 			c->set_property ("trans", n.trans);
 		}
+		if (n.noise) {
+			c->set_property ("noise", n.noise);
+		}
 		node->add_child_nocopy (*c);
 	}
 	return node;
@@ -619,6 +806,7 @@ load_notes (std::shared_ptr<Region const> r, vector<Note>& notes)
 			c->get_property ("gain", n.gain);
 			c->get_property ("formant", n.formant);
 			c->get_property ("trans", n.trans);
+			c->get_property ("noise", n.noise);
 			if (!c->get_property ("ostart", n.ostart) || !c->get_property ("oend", n.oend)) {
 				n.ostart = n.start;
 				n.oend   = n.end;
@@ -901,7 +1089,9 @@ glides (vector<Note> const& notes, samplecnt_t sr)
 
 	vector<Note const*> v;
 	for (auto const& n : notes) {
-		v.push_back (&n);
+		if (!n.noise) {
+			v.push_back (&n);
+		}
 	}
 	std::sort (v.begin (), v.end (), [] (Note const* a, Note const* b) { return a->ostart < b->ostart; });
 
