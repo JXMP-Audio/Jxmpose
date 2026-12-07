@@ -3673,6 +3673,19 @@ Session::add_routes (RouteList& new_routes, bool input_auto_connect, bool output
 
 	update_route_record_state ();
 
+	if (!loading ()) {
+		/* A track made from a template or by duplicating got its playlist
+		 * before it was in the route list, where the butler looks for
+		 * tracks to refill: its buffers still hold silence.
+		 */
+		for (auto const& r : new_routes) {
+			std::shared_ptr<Track> tr = std::dynamic_pointer_cast<Track> (r);
+			if (tr) {
+				request_overwrite_buffer (tr, PlaylistChanged);
+			}
+		}
+	}
+
 	/* Nobody should hear about changes to PresentationInfo
 	 * (e.g. selection) until all handlers of RouteAdded have executed
 	 */
