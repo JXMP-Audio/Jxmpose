@@ -1184,6 +1184,7 @@ private:
 	void audition_playlist_region_standalone (std::shared_ptr<ARDOUR::Region>);
 	void split_multichannel_region();
 	void reverse_region ();
+	void align_vocals ();
 	void strip_region_silence ();
 	void normalize_region ();
 	void adjust_region_gain (bool up);

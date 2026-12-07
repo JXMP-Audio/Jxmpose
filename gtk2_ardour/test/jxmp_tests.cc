@@ -34,6 +34,7 @@
 
 #include "ardour/chord_theory.h"
 #include "note_edit.h"
+#include "vocal_align.h"
 
 #include "../libs/plugins/jxmp.lv2/jxmp_hits.h"
 
@@ -449,6 +450,71 @@ test_hits ()
 	CHECK (hits (vector<float> (WSR, 0.f)).empty ());
 }
 
+/* ---- Line Up Vocals ---- */
+
+/** "Syllables": a buzz at `pitch` Hz through two resonances that differ from one to the next, 160 ms each */
+static vector<float>
+syllables (vector<double> const& at, double pitch, double secs)
+{
+	vector<float> x ((size_t) (secs * WSR), 0.f);
+	for (size_t s = 0; s < at.size (); ++s) {
+		const double f1 = 300 + 130 * ((s * 3) % 5), f2 = 1000 + 320 * ((s * 5) % 7);
+		for (int i = 0; i < 0.16 * WSR; ++i) {
+			const double t   = i / (double) WSR;
+			const double env = std::min (1.0, t / 0.008) * std::min (1.0, (0.16 - t) / 0.04);
+			double       v   = 0;
+			for (int h = 1; h * pitch < 5000; ++h) {
+				const double f = h * pitch;
+				v += (std::exp (-std::pow ((f - f1) / 120, 2)) + 0.6 * std::exp (-std::pow ((f - f2) / 180, 2)) + 0.01) * std::sin (2 * M_PI * f * t);
+			}
+			x[(size_t) (at[s] * WSR) + i] += 0.2 * env * v;
+		}
+	}
+	return x;
+}
+
+static void
+test_align ()
+{
+	vector<double> lead, dbl;
+	for (int i = 0; i < 16; ++i) {
+		lead.push_back (0.5 + 0.3 * i);
+		dbl.push_back (lead.back () + 0.05 * std::sin (i * 0.9) + 0.03);
+	}
+	const vector<float> g = syllables (lead, 200, 6);
+
+	/* the same pitch, and a harmony */
+	for (double pitch : { 200.0, 252.0 }) {
+		const vector<float>            t = syllables (dbl, pitch, 6);
+		const VocalAlign::Result       r = VocalAlign::align (g, t, WSR);
+		CHECK (r.match > VocalAlign::least_match);
+		for (size_t i = 0; i < lead.size (); ++i) {
+			const double mid = VocalAlign::to_out (r.points, (dbl[i] + 0.08) * WSR) / WSR;
+			CHECK (std::fabs (mid - lead[i] - 0.08) < 0.015);
+			CHECK (std::fabs (VocalAlign::to_src (r.points, mid * WSR) / WSR - dbl[i] - 0.08) < 0.001);
+		}
+		for (size_t i = 1; i < r.points.size (); ++i) {
+			CHECK (r.points[i].first > r.points[i - 1].first && r.points[i].second > r.points[i - 1].second);
+		}
+		vector<vector<float> > out;
+		VocalAlign::warp (vector<vector<float> > (2, t), WSR, r.points, out);
+		CHECK (out.size () == 2 && out[0].size () == t.size () && out[0] == out[1]);
+	}
+
+	/* nothing to move: the audio stays as it is */
+	vector<vector<float> > same;
+	VocalAlign::warp (vector<vector<float> > (1, g), WSR, vector<VocalAlign::Point> (), same);
+	float d = 0;
+	for (size_t i = 0; i < g.size (); ++i) {
+		d = std::max (d, std::fabs (g[i] - same[0][i]));
+	}
+	CHECK (d < 1e-5f);
+
+	/* silence, and nothing at all */
+	CHECK (VocalAlign::align (g, vector<float> (g.size (), 0.f), WSR).points.empty ());
+	CHECK (VocalAlign::align (vector<float> (), vector<float> (), WSR).points.empty ());
+}
+
 int
 main ()
 {
@@ -460,6 +526,7 @@ main ()
 	test_render ();
 	test_analysis_cache ();
 	test_hits ();
+	test_align ();
 	printf ("%d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

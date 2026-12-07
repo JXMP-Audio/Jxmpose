@@ -83,12 +83,14 @@ gtk2_ardour_sources = [
         'editing.cc',
         'editing_context.cc',
         'editor.cc',
+        'editor_align.cc',
         'editor_info_line.cc',
         'channel_strip.cc',
         'jx_plugin_ui.cc',
         'note_edit.cc',
         'note_editor_window.cc',
         'sampler.cc',
+        'vocal_align.cc',
         'quick_controls.cc',
         'studio_section.cc',
         'editor_actions.cc',
@@ -744,11 +746,11 @@ def build(bld):
     # Run them with gtk2_ardour/jxmp-tests
     if bld.env['build_target'] != 'mingw' and bld.env['build_target'] != 'msvc' and sys.platform != 'darwin':
         tst = bld (features = 'cxx cxxprogram')
-        tst.source       = [ 'test/jxmp_tests.cc', 'note_edit.cc' ]
+        tst.source       = [ 'test/jxmp_tests.cc', 'note_edit.cc', 'vocal_align.cc' ]
         tst.target       = 'jxmp-tests'
         tst.includes     = [ '.', '../libs' ]
         tst.use          = [ 'libpbd', 'libardour', 'libtemporal', 'libevoral', 'libmidipp' ]
-        tst.uselib       = 'GLIBMM GTHREAD XML RUBBERBAND VAMPSDK VAMPHOSTSDK SNDFILE'
+        tst.uselib       = 'GLIBMM GTHREAD XML RUBBERBAND VAMPSDK VAMPHOSTSDK SNDFILE FFTW3F'
         tst.defines      = [ 'PACKAGE="' + I18N_PACKAGE + '"' ]
         tst.install_path = None
         if bld.is_defined('LXVST_SUPPORT'):

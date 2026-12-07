@@ -1375,6 +1375,7 @@ Editor::register_region_actions ()
 
 	/* Per-note pitch editing of the selected audio region */
 	register_region_action (_region_actions, RegionActionTarget (SelectedRegions|EnteredRegions), "edit-region-notes", _("Edit Notes..."), [this] () { NoteEditorWindow::open (get_regions_from_selection_and_entered ()); });
+	register_region_action (_region_actions, RegionActionTarget (SelectedRegions|EnteredRegions), "align-vocals", _("Line Up Vocals"), sigc::mem_fun (*this, &Editor::align_vocals));
 
 	/* Open the transpose dialogue for any selected MIDI regions */
 	register_region_action (_region_actions, RegionActionTarget (SelectedRegions|EnteredRegions), "transpose-region", _("Transpose..."), sigc::mem_fun (*this, &Editor::transpose_region));

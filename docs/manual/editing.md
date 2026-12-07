@@ -30,6 +30,7 @@ single key (no Ctrl or Alt needed), and the toolbar shows which is active.
 | Undo / redo | `Ctrl+Z` / `Ctrl+R` (also `Ctrl+Y`) |
 | Hear just the selected region | `H` |
 | Choose the best parts of several takes | `Shift+T`, then drag over them ([how](recording.md#several-takes-one-good-performance)) |
+| Make doubles and harmonies sing exactly with the lead | select them all, *Region › Edit › Line Up Vocals* ([how](#doubles-and-harmonies-in-time-with-the-lead)) |
 | Normalize (make it as loud as possible without clipping) | `Alt+3` |
 | Reverse | `Alt+4` |
 | Quantize MIDI to the grid | `Alt+5` |
@@ -37,6 +38,25 @@ single key (no Ctrl or Alt needed), and the toolbar shows which is active.
 | Edit mode (Slide / Ripple / Lock) | `1` cycles through them |
 | Where edits happen (mouse / playhead / marker) | `2` cycles through them |
 | Remove the selected tracks | `Shift+Delete` |
+
+## Doubles and harmonies in time with the lead
+
+1. Put the lead on the uppermost of the vocal tracks, every double or harmony
+   on its own track below it.
+2. Select the regions (`Ctrl`+click), the lead too.
+3. *Region › Edit › Line Up Vocals* (also with the right mouse button).
+
+The lead stays as it is. The others are stretched a little here and there so
+that their words come at the same time; their pitch does not change. Three
+minutes of singing take a few seconds.
+
+- Words may be up to 0.4 s off. If a whole take is further away, move it
+  roughly into place first.
+- A region that does not sing the same words is left alone, and you are told.
+- It is made for one voice per track, without music in the background.
+- `Ctrl+Z` brings the original back. The recordings themselves are never
+  changed. *Edit Notes* starts anew on the lined up region: what you changed
+  there before is already in its sound.
 
 ## Tracks, colours and folders
 
