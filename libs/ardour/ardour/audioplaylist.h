@@ -46,6 +46,18 @@ public:
 
 	bool destroy_region (std::shared_ptr<Region>);
 
+	/* comping, see comp.cc */
+
+	/** hear @p take from @p start to @p end */
+	void comp_pick (std::shared_ptr<Region> take, timepos_t const& start, timepos_t const& end);
+	/** nothing picked from @p start to @p end: the topmost take is heard
+	 *  @return true if something was picked there */
+	bool comp_clear (timepos_t const& start, timepos_t const& end);
+
+	bool is_comp_take (std::shared_ptr<const Region>) const;
+	bool take_is_heard_at (std::shared_ptr<Region>, timepos_t const&);
+	static bool same_take (std::shared_ptr<const Region>, std::shared_ptr<const Region>);
+
 protected:
 
 	void pre_combine (std::vector<std::shared_ptr<Region> >&);
@@ -55,6 +67,7 @@ protected:
 private:
 	int set_state (const XMLNode&, int version);
 	void dump () const;
+	void comp_modify (std::shared_ptr<Region> take, samplepos_t start, samplepos_t end);
 	bool region_changed (const PBD::PropertyChange&, std::shared_ptr<Region>);
 	void source_offset_changed (std::shared_ptr<AudioRegion>);
         void load_legacy_crossfades (const XMLNode&, int version);

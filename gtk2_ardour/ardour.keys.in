@@ -338,6 +338,7 @@ This mode provides many different operations on both regions and control points,
 @edit|Editor/new-playlists-for-armed-tracks|      <@PRIMARY><@SECONDARY><@TERTIARY@>quotedbl|New Playlists for ALL tracks
 @edit|Editor/new-playlists-for-all-tracks|                    <@PRIMARY><@TERTIARY@>quotedbl|New Playlists for ALL tracks
 
+@edit|Editor/toggle-layer-display|              <@TERTIARY@>t|Show the takes of the selected tracks below each other
 @edit|Editor/layer-display-overlaid|              <@TERTIARY@>braceleft|Display Region Layers: Overlaid
 @edit|Editor/layer-display-stacked|              <@TERTIARY@>braceright|Display Region Layers: Stacked
 @edit|Region/raise-region-to-top|                       <@TERTIARY@>bar|Raise Selected Region to Top Layer

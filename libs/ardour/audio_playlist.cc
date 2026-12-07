@@ -150,11 +150,16 @@ AudioPlaylist::AudioPlaylist (std::shared_ptr<const AudioPlaylist> other, timepo
 	/* this constructor does NOT notify others (session) */
 }
 
-/** Sort by descending layer and then by ascending position */
+/** Sort by descending layer and then by ascending position (parts picked from
+ *  takes: descending, the later one fades in on top of the earlier one) */
 struct ReadSorter {
     bool operator() (std::shared_ptr<Region> a, std::shared_ptr<Region> b) {
 	    if (a->layer() != b->layer()) {
 		    return a->layer() > b->layer();
+	    }
+
+	    if (a->comp () && b->comp ()) {
+		    return a->position() > b->position();
 	    }
 
 	    return a->position() < b->position();

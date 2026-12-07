@@ -590,6 +590,27 @@ public:
 	void aborted (bool);
 };
 
+/** Drag over a part of a take (track with its layers stacked) to hear that part */
+class TakePickDrag : public EditorDrag
+{
+public:
+	TakePickDrag (Editor&, ArdourCanvas::Item*, RegionView*);
+
+	/** @return true if dragging this region picks from it instead of moving it */
+	static bool applies_to (RegionView*);
+
+	void start_grab (GdkEvent *, Gdk::Cursor* c = 0);
+	void motion (GdkEvent*, bool);
+	void finished (GdkEvent*, bool);
+	void aborted (bool);
+
+private:
+	RegionView*         _take;
+	Temporal::timepos_t _grabbed;
+	Temporal::timepos_t _start;
+	Temporal::timepos_t _end;
+};
+
 /** Drags to create regions */
 class RegionCreateDrag : public EditorDrag
 {

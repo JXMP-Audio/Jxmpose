@@ -1014,11 +1014,7 @@ RouteTimeAxisView::layer_display_menu_change (Gtk::MenuItem* item)
 	*/
 
 	if (dynamic_cast<RadioMenuItem*>(item)->get_active()) {
-		if (item == stacked_menu_item) {
-			set_layer_display (Stacked);
-		} else {
-			set_layer_display (Overlaid);
-		}
+		show_takes (item == stacked_menu_item);
 	}
 }
 
@@ -2388,22 +2384,42 @@ RouteTimeAxisView::blink_rec_display (bool onoff)
 void
 RouteTimeAxisView::toggle_layer_display ()
 {
-	/* this is a bit of a hack, but we implement toggle via the menu items,
-	   in order to keep them in sync with the visual state.
-	*/
+	if (is_track ()) {
+		show_takes (layer_display () != Stacked);
+	}
+}
 
-	if (!is_track()) {
+void
+RouteTimeAxisView::show_takes (bool yn)
+{
+	if (_ignore_set_layer_display || yn == (layer_display () == Stacked)) {
 		return;
 	}
 
-	if (!display_menu) {
-		build_display_menu ();
+	set_layer_display (yn ? Stacked : Overlaid);
+
+	if (yn) {
+		set_gui_property (X_("height-without-takes"), current_height ());
+		fit_takes ();
+	} else {
+		uint32_t h;
+		if (get_gui_property (X_("height-without-takes"), h) && h > 0 && h < current_height ()) {
+			set_height (h);
+		}
+	}
+}
+
+/** Make the track high enough to see each of its takes */
+void
+RouteTimeAxisView::fit_takes ()
+{
+	if (!_view || layer_display () != Stacked || _view->layers () < 2) {
+		return;
 	}
 
-	if (dynamic_cast<RadioMenuItem*>(overlaid_menu_item)->get_active()) {
-		dynamic_cast<RadioMenuItem*>(stacked_menu_item)->set_active (true);
-	} else {
-		dynamic_cast<RadioMenuItem*>(overlaid_menu_item)->set_active (true);
+	uint32_t const h = std::min<uint32_t> (600, _view->layers () * preset_height (HeightNormal));
+	if (current_height () < h) {
+		set_height (h);
 	}
 }
 

@@ -32,6 +32,7 @@
 
 #include "temporal/tempo.h"
 
+#include "ardour/audioplaylist.h"
 #include "ardour/playlist.h"
 #include "ardour/source.h"
 
@@ -996,6 +997,8 @@ RegionView::update_coverage_frame (LayerDisplay d)
 		return;
 	}
 
+	std::shared_ptr<AudioPlaylist> apl (std::dynamic_pointer_cast<AudioPlaylist> (pl));
+
 	timepos_t const position = _region->position ();
 	timepos_t t (position);
 	timepos_t const end = _region->nt_last ();
@@ -1012,7 +1015,7 @@ RegionView::update_coverage_frame (LayerDisplay d)
 		t = t.increment ();
 
 		/* is this region is on top at time t? */
-		bool const new_me = pl->region_is_audible_at (_region, t);
+		bool const new_me = apl ? apl->take_is_heard_at (_region, t) : pl->region_is_audible_at (_region, t);
 		/* finish off any old rect, if required */
 		if (cr && me != new_me) {
 			cr->set_x1 (trackview.editor().duration_to_pixels (position.distance (t)));

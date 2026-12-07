@@ -1286,6 +1286,7 @@ Track::use_captured_audio_sources (SourceList& srcs, CaptureInfos const & captur
 	}
 
 	pl->clear_changes ();
+	pl->clear_owned_changes ();
 	pl->set_capture_insertion_in_progress (true);
 	pl->freeze ();
 
@@ -1293,6 +1294,7 @@ Track::use_captured_audio_sources (SourceList& srcs, CaptureInfos const & captur
 	samplecnt_t buffer_position = afs->last_capture_start_sample ();
 	CaptureInfos::const_iterator ci;
 
+	bool comp_changed = false;
 	int cnt = 0;
 	for (ci = capture_info.begin(); ci != capture_info.end(); ++ci, ++cnt) {
 
@@ -1331,11 +1333,22 @@ Track::use_captured_audio_sources (SourceList& srcs, CaptureInfos const & captur
 		pl->add_region (region, p, 1, RecNonLayered == rmode);
 		pl->set_layer (region, DBL_MAX);
 
+		/* a new take is heard, not what was picked from older ones */
+		std::shared_ptr<AudioPlaylist> apl = std::dynamic_pointer_cast<AudioPlaylist> (pl);
+		if (apl) {
+			comp_changed |= apl->comp_clear (region->position (), region->end_position ());
+		}
+
 		buffer_position += (*ci)->samples;
 	}
 
 	pl->thaw ();
 	pl->set_capture_insertion_in_progress (false);
+	if (comp_changed) {
+		vector<Command*> cmds;
+		pl->rdiff (cmds);
+		_session.add_commands (cmds);
+	}
 	_session.add_command (new StatefulDiffCommand (pl));
 }
 

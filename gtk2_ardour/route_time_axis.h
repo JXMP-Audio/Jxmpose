@@ -104,6 +104,9 @@ public:
 
 	virtual void set_layer_display (LayerDisplay d);
 	void toggle_layer_display ();
+	/** stack the layers (takes) and make room for them, or back to one row */
+	void show_takes (bool);
+	void fit_takes ();
 	LayerDisplay layer_display () const;
 
 	std::shared_ptr<ARDOUR::Region> find_next_region (ARDOUR::timepos_t const & pos, ARDOUR::RegionPoint, int32_t dir);

@@ -70,6 +70,7 @@ are JXMPOSE's own.
 | `J` / `K` | trim start / end to the edit point |
 | `Ctrl+J` / `Ctrl+K` | trim to the previous / next region |
 | `H` | play the selected region |
+| **★** `Shift+T` | show the [takes](recording.md#several-takes-one-good-performance) of the selected tracks |
 | `Ctrl+A` / `Ctrl+Shift+I` | select all / invert the selection |
 | `U` / `Ctrl+U` | select within / between the cursors |
 | `Alt+0` / `Alt+3` / `Alt+4` / `Alt+5` / `Alt+6` | opaque, normalize, reverse, quantize, boost gain |

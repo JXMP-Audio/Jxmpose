@@ -79,6 +79,7 @@ namespace Properties {
 	LIBARDOUR_API extern PBD::PropertyDescriptor<uint64_t>          layering_index;
 	LIBARDOUR_API extern PBD::PropertyDescriptor<std::string>       tags;
 	LIBARDOUR_API extern PBD::PropertyDescriptor<std::string>       chords; ///< chord events of a chord-track region (ChordTheory::events_to_string)
+	LIBARDOUR_API extern PBD::PropertyDescriptor<bool>              comp; ///< a part picked from a take (see comp.cc)
 	LIBARDOUR_API extern PBD::PropertyDescriptor<uint64_t>          reg_group;
 	LIBARDOUR_API extern PBD::PropertyDescriptor<bool>              contents; // type doesn't matter here, used for signal only
 	LIBARDOUR_API extern PBD::PropertyDescriptor<bool>              region_fx; // type doesn't matter here, used for signal only
@@ -439,6 +440,9 @@ public:
 		return true;
 	}
 
+	/* a part that was picked from a take, above all takes (AudioPlaylist::comp_pick) */
+	bool comp () const { return _comp; }
+
 	/* chord events of a chord-track region, serialised (ChordTheory::events_to_string), times from the source start */
 	std::string chords () const { return _chords; }
 	void set_chords (const std::string& str) {
@@ -679,6 +683,7 @@ private:
 	PBD::Property<uint64_t>    _layering_index;
 	PBD::Property<std::string> _tags;
 	PBD::Property<std::string> _chords;
+	PBD::Property<bool>        _comp;
 	PBD::Property<uint64_t>    _reg_group;
 	PBD::Property<bool>        _contents; // type is irrelevant
 

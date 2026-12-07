@@ -2675,6 +2675,19 @@ Playlist::relayer ()
 			break;
 	}
 
+	/* parts picked from takes share one layer above all takes (see comp.cc) */
+	RegionList comp;
+	for (auto i = copy.begin (); i != copy.end ();) {
+		auto const n = std::next (i);
+		if ((*i)->comp ()) {
+			comp.splice (comp.end (), copy, i);
+		}
+		i = n;
+	}
+	bool const any_takes  = !copy.empty ();
+	size_t     comp_layer = 0;
+	copy.splice (copy.end (), comp);
+
 	DEBUG_TRACE (DEBUG::Layering, "relayer() using:\n");
 #ifndef NDEBUG
 	for (auto const & r : copy) {
@@ -2700,6 +2713,14 @@ Playlist::relayer ()
 
 		assert (divisions == 0 || end_division < divisions);
 		assert (start_division >= 0 && end_division >= start_division);
+
+		if (r->comp ()) {
+			if (comp_layer == 0 && any_takes) {
+				comp_layer = layers.size ();
+			}
+			r->set_layer (comp_layer);
+			continue;
+		}
 
 		/* find the lowest layer that this region can go on */
 		size_t j = layers.size ();

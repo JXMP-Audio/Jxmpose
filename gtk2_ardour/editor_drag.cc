@@ -42,6 +42,7 @@
 
 #include "ardour/audio_track.h"
 #include "ardour/audioengine.h"
+#include "ardour/audioplaylist.h"
 #include "ardour/audioregion.h"
 #include "ardour/dB.h"
 #include "ardour/midi_region.h"
@@ -7387,6 +7388,94 @@ RegionCutDrag::finished (GdkEvent* event, bool)
 void
 RegionCutDrag::aborted (bool)
 {
+}
+
+TakePickDrag::TakePickDrag (Editor& e, ArdourCanvas::Item* item, RegionView* take)
+	: EditorDrag (e, item, Temporal::AudioTime, e.get_trackview_group())
+	, _take (take)
+{
+}
+
+bool
+TakePickDrag::applies_to (RegionView* rv)
+{
+	if (rv->get_time_axis_view ().layer_display () != Stacked) {
+		return false;
+	}
+	std::shared_ptr<AudioPlaylist> pl = std::dynamic_pointer_cast<AudioPlaylist> (rv->region ()->playlist ());
+	return pl && pl->is_comp_take (rv->region ());
+}
+
+void
+TakePickDrag::start_grab (GdkEvent* event, Gdk::Cursor*)
+{
+	Drag::start_grab (event, editing_context.cursors ()->selector);
+	_grabbed = timepos_t (editing_context.canvas_event_time (event).samples ());
+	_start = _end = _grabbed;
+}
+
+void
+TakePickDrag::motion (GdkEvent* event, bool)
+{
+	std::shared_ptr<Region> r = _take->region ();
+	timepos_t               from (_grabbed);
+	timepos_t               to (editing_context.canvas_event_time (event).samples ());
+
+	editing_context.snap_to_with_modifier (from, event);
+	editing_context.snap_to_with_modifier (to, event);
+
+	timepos_t const first (r->position_sample ());
+	timepos_t const last (r->position_sample () + r->length_samples ());
+
+	_start = std::min (last, std::max (first, std::min (from, to)));
+	_end   = std::min (last, std::max (first, std::max (from, to)));
+
+	if (_start < _end) {
+		RouteTimeAxisView& rtv (dynamic_cast<RouteTimeAxisView&> (_take->get_time_axis_view ()));
+		rtv.show_timestretch (_start, _end, rtv.view ()->layers (), r->layer ());
+	} else {
+		_take->get_time_axis_view ().hide_timestretch ();
+	}
+	show_verbose_cursor_duration (_start, _end);
+}
+
+void
+TakePickDrag::finished (GdkEvent* event, bool movement_occurred)
+{
+	RouteTimeAxisView& rtv (dynamic_cast<RouteTimeAxisView&> (_take->get_time_axis_view ()));
+
+	if (!movement_occurred) {
+		return; /* a click selects the take */
+	}
+
+	motion (event, false);
+	rtv.hide_timestretch ();
+
+	std::shared_ptr<AudioPlaylist> pl = std::dynamic_pointer_cast<AudioPlaylist> (_take->region ()->playlist ());
+	if (!pl || !(_start < _end)) {
+		return;
+	}
+
+	pl->clear_changes ();
+	pl->clear_owned_changes ();
+
+	pl->comp_pick (_take->region (), _start, _end);
+
+	std::vector<Command*> cmds;
+	pl->rdiff (cmds);
+
+	editing_context.begin_reversible_command (_("pick from take"));
+	editing_context.session ()->add_commands (cmds);
+	editing_context.session ()->add_command (new StatefulDiffCommand (pl));
+	editing_context.commit_reversible_command ();
+
+	rtv.fit_takes ();
+}
+
+void
+TakePickDrag::aborted (bool)
+{
+	_take->get_time_axis_view ().hide_timestretch ();
 }
 
 RegionMarkerDrag::RegionMarkerDrag (Editor& e, RegionView* r, ArdourCanvas::Item* i)

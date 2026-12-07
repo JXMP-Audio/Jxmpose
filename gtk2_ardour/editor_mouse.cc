@@ -911,6 +911,8 @@ Editor::button_press_handler_1 (ArdourCanvas::Item* item, GdkEvent* event, ItemT
 					add_region_drag (item, event, clicked_regionview, true);
 				} else if (Keyboard::the_keyboard().key_is_down (GDK_b)) {
 					add_region_brush_drag (item, event, clicked_regionview);
+				} else if (Keyboard::no_modifier_keys_pressed (&event->button) && TakePickDrag::applies_to (clicked_regionview)) {
+					_drags->set (new TakePickDrag (*this, item, clicked_regionview), event);
 				} else {
 					add_region_drag (item, event, clicked_regionview, false);
 				}

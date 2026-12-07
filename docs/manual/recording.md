@@ -16,6 +16,31 @@
 Recording over an existing recording keeps both (*Layered* in the transport
 bar): the newest is on top, older takes stay underneath.
 
+## Several takes, one good performance
+
+Record the same part several times, over itself or with the loop on (`L`):
+every pass is a take. Then put the best parts together:
+
+1. Select the track and press `Shift+T`. Its takes are shown below each other,
+   the newest on top.
+2. With the Grab tool (`G`), drag over the part of a take you like. It appears
+   in the top row, and that is what you hear. The parts of the takes that are
+   heard are bright, the rest is dark.
+3. Changed your mind? Drag over another take at the same place. The takes
+   themselves are never cut, and `Ctrl+Z` works as always.
+4. `Shift+T` again shows the track in one row.
+
+- Where you picked nothing, the newest take is heard. Delete a part in the top
+  row to get back to that.
+- The parts are joined with a short crossfade, so there are no clicks.
+- With *Snap* on, the ends snap to the grid; turn it off (`4`) to pick freely.
+- A new recording is heard at once: it replaces what was picked at that place.
+- The parts in the top row are ordinary regions (move, trim, Edit Notes). They
+  are copies: a later change to a take does not change them.
+- While the takes are shown, dragging a take picks from it. To move a take,
+  go back to one row first.
+- This is for audio tracks.
+
 ## MIDI (keyboard, virtual instrument)
 
 Plug in a MIDI keyboard, create a MIDI track with an instrument and arm it;

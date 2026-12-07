@@ -29,6 +29,7 @@ single key (no Ctrl or Alt needed), and the toolbar shows which is active.
 | Delete | `Delete` (`Backspace` too) |
 | Undo / redo | `Ctrl+Z` / `Ctrl+R` (also `Ctrl+Y`) |
 | Hear just the selected region | `H` |
+| Choose the best parts of several takes | `Shift+T`, then drag over them ([how](recording.md#several-takes-one-good-performance)) |
 | Normalize (make it as loud as possible without clipping) | `Alt+3` |
 | Reverse | `Alt+4` |
 | Quantize MIDI to the grid | `Alt+5` |
