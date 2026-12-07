@@ -7,6 +7,10 @@ single voice, without changing the original recording.
 Notes…*). The first time the recording is analysed (a ring shows the
 progress); after that the result is remembered and the window opens at once.
 
+With several takes below each other (`Shift+T`), double-click a take to open
+all of it; the parts you picked from it get the changes, too. Double-click a
+picked part to open only that part.
+
 Every sung note is a blob on a keyboard grid with the sung pitch line inside
 it.
 

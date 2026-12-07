@@ -515,6 +515,39 @@ test_align ()
 	CHECK (VocalAlign::align (vector<float> (), vector<float> (), WSR).points.empty ());
 }
 
+static void
+test_quiet_notes ()
+{
+	/* the level that counts as low follows the recording */
+	vector<float> x (48000 * 4, 0.f);
+	for (size_t i = 48000; i < x.size (); ++i) {
+		x[i] = 0.5f * sinf (i * 0.03f);
+	}
+	const float l = NoteEdit::low_level (x, 256, 2048);
+	CHECK (l > 0.009f && l < 0.013f);
+
+	vector<float> q (x);
+	for (auto& v : q) {
+		v *= 0.02f;
+	}
+	const float lq = NoteEdit::low_level (q, 256, 2048);
+	CHECK (std::fabs (lq / l - 0.02f) < 0.001f);
+	q[100000] = 1.f; /* a click */
+	CHECK (NoteEdit::low_level (q, 256, 2048) < lq * 1.1f);
+	CHECK (NoteEdit::low_level (vector<float> (), 256, 2048) > 0);
+	CHECK (NoteEdit::low_level (vector<float> (5000, 0.f), 256, 2048) > 0);
+
+	/* notes are added only where there is none */
+	auto note = [] (int a, int b) { NoteEdit::Note n; n.start = n.ostart = a; n.end = n.oend = b; return n; };
+	vector<NoteEdit::Note> have = { note (100, 200), note (300, 400) };
+	have[1].shift  = 2;
+	have[1].ostart = 450; /* moved */
+	have[1].oend   = 550;
+	NoteEdit::add_missing_notes (have, { note (0, 90), note (110, 190), note (200, 290), note (390, 420), note (500, 600), note (600, 700) });
+	CHECK (have.size () == 5);
+	CHECK (have[0].start == 0 && have[1].start == 100 && have[2].start == 200 && have[3].shift == 2 && have[4].start == 600);
+}
+
 int
 main ()
 {
@@ -527,6 +560,7 @@ main ()
 	test_analysis_cache ();
 	test_hits ();
 	test_align ();
+	test_quiet_notes ();
 	printf ("%d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

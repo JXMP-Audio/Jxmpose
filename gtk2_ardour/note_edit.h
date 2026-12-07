@@ -132,6 +132,13 @@ void cleanup_analysis_cache (ARDOUR::Session&, ARDOUR::CleanupReport&);
 bool save_analysis (std::string const& file, std::string const& key, Analysis const&);
 bool load_analysis (std::string const& file, std::string const& key, Analysis&);
 
+/** Level below which pYIN should doubt a pitch, for this recording: 30 dB below its loud parts. pYIN's own
+ *  fixed value (0.1) makes it miss most notes of a recording that is not close to full scale. */
+float low_level (std::vector<float> const& mono, size_t step, size_t block);
+
+/** Adds the notes of `found` where `notes` (sorted) has none, neither as sung nor as played */
+void add_missing_notes (std::vector<Note>& notes, std::vector<Note> const& found);
+
 /** Notes saved on the region (empty when it was never edited) */
 bool load_notes (std::shared_ptr<ARDOUR::Region const>, std::vector<Note>&);
 XMLNode* notes_to_xml (std::vector<Note> const&);

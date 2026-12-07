@@ -7445,7 +7445,11 @@ TakePickDrag::finished (GdkEvent* event, bool movement_occurred)
 	RouteTimeAxisView& rtv (dynamic_cast<RouteTimeAxisView&> (_take->get_time_axis_view ()));
 
 	if (!movement_occurred) {
-		return; /* a click selects the take */
+		/* a click selects the take, a double click opens all of it */
+		if (was_double_click ()) {
+			_editor.edit_region (_take);
+		}
+		return;
 	}
 
 	motion (event, false);

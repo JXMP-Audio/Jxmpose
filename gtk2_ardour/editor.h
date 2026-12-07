@@ -2346,6 +2346,7 @@ private:
 	void maybe_enable_cross_cursor ();
 
 	friend class RegionMoveDrag;
+	friend class TakePickDrag;
 	friend class TrimDrag;
 	friend class MappingTwistDrag;
 	friend class MappingEndDrag;

@@ -242,7 +242,7 @@ drift_curve (Analysis const& a, Note const& n, samplepos_t& f0)
 
 namespace {
 const char     cache_magic[4] = { 'J', 'X', 'N', 'E' };
-const uint32_t cache_version  = 1;
+const uint32_t cache_version  = 2; /* 2: finds quiet notes, too */
 
 template <typename T>
 void
@@ -368,6 +368,47 @@ load_analysis (std::string const& file, std::string const& key, Analysis& a)
 
 static int analyse_audio (SourceRange const& range, Analysis& a, Progress* progress);
 
+float
+low_level (vector<float> const& mono, size_t step, size_t block)
+{
+	vector<float> level;
+	for (size_t pos = 0; pos < mono.size (); pos += step) {
+		const size_t e   = std::min (mono.size (), pos + block);
+		double       sum = 0;
+		for (size_t i = pos; i < e; ++i) {
+			sum += mono[i] * (double) mono[i];
+		}
+		const float rms = std::sqrt (sum / (e - pos));
+		if (rms > 1e-4f) { /* not the silence between the takes */
+			level.push_back (rms);
+		}
+	}
+	if (level.empty ()) {
+		return 0.1f;
+	}
+	/* not the maximum: one click or cough must not hide the rest */
+	const size_t n = level.size () * 9 / 10;
+	std::nth_element (level.begin (), level.begin () + n, level.end ());
+	return std::min (0.1f, level[n] * 0.0316f);
+}
+
+void
+add_missing_notes (vector<Note>& notes, vector<Note> const& found)
+{
+	const size_t had = notes.size ();
+	for (auto const& f : found) {
+		bool is_free = true;
+		for (size_t i = 0; i < had && is_free; ++i) {
+			Note const& n = notes[i];
+			is_free = (f.end <= n.start || f.start >= n.end) && (f.oend <= n.ostart || f.ostart >= n.oend);
+		}
+		if (is_free) {
+			notes.push_back (f);
+		}
+	}
+	std::stable_sort (notes.begin (), notes.end (), [] (Note const& a, Note const& b) { return a.start < b.start; });
+}
+
 int
 analyse (SourceRange const& range, Analysis& a, Progress* progress)
 {
@@ -428,6 +469,7 @@ analyse_audio (SourceRange const& range, Analysis& a, Progress* progress)
 	if (block == 0) {
 		block = 2048;
 	}
+	p->setParameter ("lowampsuppression", low_level (mono, step, block));
 	if (!p->initialise (1, step, block)) {
 		delete p;
 		error << _("Edit Notes: the pitch analysis could not start") << endmsg;

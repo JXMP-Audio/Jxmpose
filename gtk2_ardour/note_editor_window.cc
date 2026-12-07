@@ -30,6 +30,7 @@
 
 #include "gtkmm2ext/doi.h"
 
+#include "ardour/audioplaylist.h"
 #include "ardour/audioregion.h"
 #include "ardour/playlist.h"
 #include "ardour/session.h"
@@ -314,6 +315,11 @@ NoteEditorWindow::analysis_done ()
 	}
 	_pps = std::max (40.0, std::min (400.0, 900.0 / std::max (0.5, _an.length / (double) _an.sr)));
 	update_adjustments ();
+	if (!_notes.empty ()) {
+		/* a long recording often starts with silence: show the first note */
+		const double x = (_notes.front ().ostart - _an.origin) / (double) _an.sr * _pps - 40;
+		_hadj.set_value (std::max (0.0, std::min (_hadj.get_upper () - _hadj.get_page_size (), x)));
+	}
 	_canvas.queue_draw ();
 }
 
@@ -324,6 +330,8 @@ NoteEditorWindow::load_region_notes ()
 	vector<NoteEdit::Note> saved;
 	if (NoteEdit::load_notes (_region, saved)) {
 		_notes = saved;
+		/* parts that were trimmed away or not found when it was edited */
+		NoteEdit::add_missing_notes (_notes, _an.notes);
 	} else {
 		_notes = _an.notes;
 	}
@@ -1685,6 +1693,27 @@ NoteEditorWindow::render_done ()
 		return;
 	}
 
+	/* the parts that were picked from this take for the comp: they get the edit, too */
+	std::shared_ptr<AudioPlaylist>                apl = std::dynamic_pointer_cast<AudioPlaylist> (pl);
+	vector<std::pair<samplepos_t, samplepos_t> > picked;
+	if (apl && !jr->comp ()) {
+		std::shared_ptr<RegionList> all = pl->region_list ();
+		for (auto const& r : *all) {
+			if (!r->comp () || !AudioPlaylist::same_take (r, jr)) {
+				continue;
+			}
+			const samplepos_t s = r->position_sample ();
+			samplepos_t       e = s + r->length_samples ();
+			for (auto const& o : *all) {
+				/* a part goes on a little below the next one */
+				if (o->comp () && o->position_sample () > s) {
+					e = std::min (e, (samplepos_t) o->position_sample ());
+				}
+			}
+			picked.push_back (std::make_pair (s, e));
+		}
+	}
+
 	std::shared_ptr<Region> nr = f.results.front ();
 	PublicEditor& ed = PublicEditor::instance ();
 	ed.begin_reversible_command (_job_what);
@@ -1693,6 +1722,17 @@ NoteEditorWindow::render_done ()
 	pl->freeze ();
 	pl->replace_region (jr, nr, jr->position ());
 	pl->thaw ();
+	if (!picked.empty ()) {
+		std::shared_ptr<RegionList> now = pl->region_list ();
+		for (auto const& r : *now) {
+			if (!r->comp () && r->source (0) == nr->source (0)) {
+				for (auto const& p : picked) {
+					apl->comp_pick (r, timepos_t (p.first), timepos_t (p.second));
+				}
+				break;
+			}
+		}
+	}
 	vector<PBD::Command*> cmds;
 	pl->rdiff (cmds);
 	_session->add_commands (cmds);
@@ -1702,7 +1742,7 @@ NoteEditorWindow::render_done ()
 	/* a whole-file region is copied into the playlist: follow the copy (same new sources) */
 	std::shared_ptr<RegionList> rl = pl->region_list ();
 	for (auto const& r : *rl) {
-		if (r->source (0) == nr->source (0)) {
+		if (r->source (0) == nr->source (0) && r->comp () == jr->comp ()) {
 			if (r != nr) {
 				/* the copy does not carry the notes: they belong to the region that plays */
 				r->add_extra_xml (*NoteEdit::notes_to_xml (notes));
