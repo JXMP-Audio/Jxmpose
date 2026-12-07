@@ -2,8 +2,9 @@
 
 ## Audio (voice, guitar …)
 
-1. Select the track's input in the Inspector (*Routing*) or when adding the
-   track.
+1. Select the track's input: when adding one mono or stereo track, with
+   *Input* in the dialog (*Automatic* picks one for you); later, or when
+   adding several tracks at once, in the Inspector (*Routing*).
 2. **Arm** the track: its red record button in the track header.
 3. Play and check the level in the track's meter: loud, but never touching
    the top.

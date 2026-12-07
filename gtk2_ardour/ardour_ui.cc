@@ -87,6 +87,7 @@
 #include "ardour/ardour.h"
 #include "ardour/audio_backend.h"
 #include "ardour/audio_track.h"
+#include "ardour/audio_port.h"
 #include "ardour/audioengine.h"
 #include "ardour/audiofilesource.h"
 #include "ardour/disk_reader.h"
@@ -1580,7 +1581,8 @@ ARDOUR_UI::session_add_audio_route (
 	string const & name_template,
 	bool strict_io,
 	ARDOUR::PresentationInfo::order_t order,
-	bool trigger_visibility)
+	bool trigger_visibility,
+	std::vector<std::string> const& input_ports)
 {
 	RouteList      routes;
 	AudioTrackList tracks;
@@ -1589,11 +1591,20 @@ ARDOUR_UI::session_add_audio_route (
 
 	try {
 		if (track) {
-			tracks = _session->new_audio_track (input_channels, output_channels, route_group, how_many, name_template, order, mode, true, trigger_visibility);
+			tracks = _session->new_audio_track (input_channels, output_channels, route_group, how_many, name_template, order, mode, input_ports.empty (), trigger_visibility);
 
 			if (tracks.size() != how_many) {
 				error << string_compose (P_("could not create %1 new audio track", "could not create %1 new audio tracks", how_many), how_many)
 				      << endmsg;
+			}
+
+			/* inputs chosen by the user instead of automatic connections */
+			for (auto const& t : tracks) {
+				for (size_t c = 0; c < input_ports.size () && c < t->n_inputs ().n_audio (); ++c) {
+					if (t->input ()->connect (t->input ()->audio (c), input_ports[c])) {
+						error << string_compose (_("could not connect track %1 to the input %2"), t->name (), input_ports[c]) << endmsg;
+					}
+				}
 			}
 
 		} else {
@@ -2991,6 +3002,8 @@ ARDOUR_UI::add_route_dialog_response (int r)
 	bool strict_io = add_route_dialog->use_strict_io ();
 	bool trigger_visibility = add_route_dialog->show_on_cue_page ();
 
+	std::vector<std::string> const input_ports = add_route_dialog->input_ports ();
+
 	AddRouteDialog::TypeWanted type = add_route_dialog->type_wanted ();
 
 	if (!route_group && _session && UIConfiguration::instance().get_auto_track_folders ()) {
@@ -3036,7 +3049,7 @@ ARDOUR_UI::add_route_dialog_response (int r)
 
 	switch (add_route_dialog->type_wanted()) {
 	case AddRouteDialog::AudioTrack:
-		session_add_audio_route (true, input_chan.n_audio(), output_chan.n_audio(), add_route_dialog->mode(), route_group, count, name_template, strict_io, order, trigger_visibility);
+		session_add_audio_route (true, input_chan.n_audio(), output_chan.n_audio(), add_route_dialog->mode(), route_group, count, name_template, strict_io, order, trigger_visibility, input_ports);
 		break;
 	case AddRouteDialog::AudioBus:
 		session_add_audio_route (false, input_chan.n_audio(), output_chan.n_audio(), ARDOUR::Normal, route_group, count, name_template, strict_io, order, false);

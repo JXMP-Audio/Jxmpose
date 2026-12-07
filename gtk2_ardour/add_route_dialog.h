@@ -93,6 +93,10 @@ public:
 
 	bool show_on_cue_page ();
 
+	/** Physical inputs chosen for a single new mono or stereo audio track,
+	 * one per channel; empty: connect automatically. */
+	std::vector<std::string> input_ports () const;
+
 	std::string get_template_path ();
 
 	void reset_name_edited () { name_edited_by_user = false; }
@@ -116,12 +120,15 @@ private:
 	InstrumentSelector instrument_combo;
 	Gtk::ComboBoxText  insert_at_combo;
 	Gtk::ComboBoxText  strict_io_combo;
+	Gtk::Label         input_label;
+	Gtk::ComboBoxText  input_combo;
 	Gtk::CheckButton   show_on_cue_chkbox;
 
 	void        track_type_chosen ();
 	std::string type_wanted_to_localized_string (TypeWanted type_wanted);
 	void        refill_channel_setups ();
 	void        refill_route_groups ();
+	void        update_input_choice ();
 	void        refill_track_modes ();
 	void        add_route_group (std::shared_ptr<ARDOUR::RouteGroup>);
 	void        group_changed ();
@@ -168,6 +175,10 @@ private:
 
 	typedef std::vector<ChannelSetup> ChannelSetups;
 	ChannelSetups                     channel_setups;
+
+	/** ports of each row of input_combo (none for the first, "Automatic") */
+	std::vector<std::vector<std::string>> input_choices;
+	std::vector<std::string>              last_input_ports;
 
 	int  last_route_count;
 	bool route_count_set_by_template;

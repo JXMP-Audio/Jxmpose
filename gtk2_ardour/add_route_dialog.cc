@@ -35,6 +35,7 @@
 
 #include "pbd/error.h"
 #include "pbd/convert.h"
+#include "pbd/string_convert.h"
 
 #include "gtkmm2ext/utils.h"
 #include "gtkmm2ext/doi.h"
@@ -42,6 +43,7 @@
 #include "gtkmm2ext/cairo_theme.h"
 #include "widgets/tooltips.h"
 
+#include "ardour/audioengine.h"
 #include "ardour/plugin_manager.h"
 #include "ardour/profile.h"
 #include "ardour/template_utils.h"
@@ -83,6 +85,7 @@ AddRouteDialog::AddRouteDialog ()
 	, instrument_label (_("Instrument:"))
 	, instrument_combo (InstrumentSelector::ForTrackSelector)
 	, show_on_cue_chkbox (_("Show on Cue Page"))
+	, input_label (_("Input:"))
 	, last_route_count (1)
 	, route_count_set_by_template (false)
 	, name_edited_by_user (false)
@@ -295,18 +298,6 @@ AddRouteDialog::AddRouteDialog ()
 
 	++n;
 
-	/* instrument choice (for MIDI) */
-	instrument_label.set_alignment (Gtk::ALIGN_END, Gtk::ALIGN_CENTER);
-	settings_table->attach (instrument_label, 0, 1, n, n + 1, Gtk::FILL, Gtk::SHRINK, 0, 0);
-	settings_table->attach (instrument_combo, 1, 3, n, n + 1, Gtk::FILL, Gtk::SHRINK, 0, 0);
-
-	/* Group choice */
-	group_label.set_alignment (Gtk::ALIGN_END, Gtk::ALIGN_CENTER);
-	settings_table->attach (group_label, 4, 5, n, n + 1, Gtk::FILL, Gtk::SHRINK, 0, 0);
-	settings_table->attach (route_group_combo, 5, 6, n, n + 1, Gtk::FILL, Gtk::SHRINK, 0, 0);
-
-	++n;
-
 	/* New Route's I/O is.. {strict/flexible} */
 	if (Profile->get_mixbus ()) {
 		strict_io_combo.set_active (1);
@@ -323,9 +314,46 @@ AddRouteDialog::AddRouteDialog ()
 		// mode_label.set_alignment (Gtk::ALIGN_END, Gtk::ALIGN_CENTER);
 		// settings_table->attach (mode_label, 4, 5, n, n + 1, Gtk::FILL, Gtk::SHRINK, 0, 0);
 		// settings_table->attach (mode_combo, 5, 6, n, n + 1, Gtk::FILL, Gtk::SHRINK, 0, 0);
-
-		++n;
 	}
+
+	/* Group choice */
+	group_label.set_alignment (Gtk::ALIGN_END, Gtk::ALIGN_CENTER);
+	settings_table->attach (group_label, 4, 5, n, n + 1, Gtk::FILL, Gtk::SHRINK, 0, 0);
+	settings_table->attach (route_group_combo, 5, 6, n, n + 1, Gtk::FILL, Gtk::SHRINK, 0, 0);
+
+	++n;
+
+	/* instrument choice (for MIDI) */
+	instrument_label.set_alignment (Gtk::ALIGN_END, Gtk::ALIGN_CENTER);
+	settings_table->attach (instrument_label, 0, 1, n, n + 1, Gtk::FILL, Gtk::SHRINK, 0, 0);
+	settings_table->attach (instrument_combo, 1, 3, n, n + 1, Gtk::FILL, Gtk::SHRINK, 0, 0);
+
+	/* input of a single audio track, see update_input_choice () */
+	input_label.set_alignment (Gtk::ALIGN_END, Gtk::ALIGN_CENTER);
+	settings_table->attach (input_label, 4, 5, n, n + 1, Gtk::FILL, Gtk::SHRINK, 0, 0);
+	settings_table->attach (input_combo, 5, 6, n, n + 1, Gtk::FILL, Gtk::SHRINK, 0, 0);
+
+	/* The same width whatever the names of the inputs: the dialog must
+	 * not change its size. The list that pops up is as wide as the names.
+	 */
+	int const combo_width = 200 * UIConfiguration::instance().get_ui_scale();
+	channel_combo.set_size_request (combo_width, -1);
+	input_combo.set_size_request (combo_width, -1);
+
+	/* likewise on the left, with and without the instrument */
+	int const left_width = 160 * UIConfiguration::instance().get_ui_scale();
+	name_template_entry.set_size_request (left_width, -1);
+	instrument_combo.set_size_request (left_width, -1);
+	name_label.set_size_request (instrument_label.size_request ().width, -1);
+
+	ArdourWidgets::set_tooltip (input_combo,
+			_("The input of the audio interface that the track records. With more than one track, set the inputs in the Inspector after adding them."));
+
+	/* only shown for the tracks that have them, see update_input_choice () */
+	instrument_label.set_no_show_all ();
+	instrument_combo.set_no_show_all ();
+	input_label.set_no_show_all ();
+	input_combo.set_no_show_all ();
 
 	++n;
 
@@ -356,6 +384,7 @@ AddRouteDialog::AddRouteDialog ()
 	route_group_combo.signal_changed ().connect (sigc::mem_fun (*this, &AddRouteDialog::group_changed));
 	instrument_combo.signal_changed ().connect (sigc::mem_fun (*this, &AddRouteDialog::instrument_changed));
 
+	routes_adjustment.signal_value_changed ().connect (sigc::mem_fun (*this, &AddRouteDialog::update_input_choice));
 	routes_spinner.signal_activate ().connect (sigc::bind (sigc::mem_fun (*this, &Gtk::Dialog::response), AddAndClose));
 	name_template_entry.signal_activate ().connect (sigc::bind (sigc::mem_fun (*this, &Gtk::Dialog::response), AddAndClose));
 	trk_template_chooser.signal_row_activated ().connect (sigc::hide (sigc::hide (sigc::bind (sigc::mem_fun (*this, &Gtk::Dialog::response), AddAndClose))));
@@ -541,6 +570,8 @@ AddRouteDialog::trk_template_row_selected ()
 		routes_adjustment.set_value (last_route_count);
 		route_count_set_by_template = false;
 	}
+
+	update_input_choice ();
 }
 
 void
@@ -581,6 +612,84 @@ void
 AddRouteDialog::channel_combo_changed ()
 {
 	refill_track_modes ();
+	update_input_choice ();
+}
+
+/** Offer the inputs of the audio interface: single ones for a mono track,
+ * pairs for a stereo track. Only for one audio track; with several the choice
+ * stays in place, greyed out and set to "Automatic". Hidden for other types,
+ * like the instrument for those without one.
+ */
+void
+AddRouteDialog::update_input_choice ()
+{
+	uint32_t const channels = channel_count ();
+	bool const     usable   = get_template_path ().empty () && type_wanted () == AudioTrack && count () == 1 && (channels == 1 || channels == 2);
+
+	/* the user's choice comes back when the dialog is for one track again */
+	if (input_combo.get_sensitive ()) {
+		last_input_ports = input_ports ();
+	}
+
+	input_choices.clear ();
+	input_choices.push_back (std::vector<std::string> ());
+	input_combo.clear_items ();
+	input_combo.append_text (_("Automatic"));
+
+	int active = 0;
+
+	if (usable) {
+		std::vector<std::string> ports;
+		AudioEngine::instance ()->get_physical_inputs (DataType::AUDIO, ports);
+
+		for (size_t p = 0; p + channels <= ports.size (); p += channels) {
+			std::string number;
+			std::string name;
+
+			for (uint32_t c = 0; c < channels; ++c) {
+				std::string pn = AudioEngine::instance ()->get_pretty_name_by_name (ports[p + c]);
+				if (pn.empty ()) {
+					pn = ports[p + c];
+					if (c > 0) {
+						/* the device was already named by the left channel */
+						pn = pn.substr (pn.find (':') + 1);
+					} else if (pn.compare (0, 7, X_("system:")) == 0) {
+						pn = pn.substr (7);
+					}
+				}
+				number += (c ? "+" : "") + PBD::to_string (p + c + 1);
+				name   += (c ? " / " : "") + pn;
+			}
+
+			input_choices.push_back (std::vector<std::string> (ports.begin () + p, ports.begin () + p + channels));
+			input_combo.append_text (number + ": " + name);
+
+			if (input_choices.back () == last_input_ports) {
+				active = input_choices.size () - 1;
+			}
+		}
+	}
+
+	input_combo.set_active (active);
+	input_label.set_sensitive (usable);
+	input_combo.set_sensitive (usable);
+
+	/* nothing to record from the audio interface, no instrument: no field */
+	bool const audio_track = get_template_path ().empty () && type_wanted () == AudioTrack;
+	input_label.set_visible (audio_track);
+	input_combo.set_visible (audio_track);
+	instrument_label.set_visible (instrument_combo.get_sensitive ());
+	instrument_combo.set_visible (instrument_combo.get_sensitive ());
+}
+
+std::vector<std::string>
+AddRouteDialog::input_ports () const
+{
+	int const row = input_combo.get_active_row_number ();
+	if (row < 0 || row >= (int) input_choices.size ()) {
+		return std::vector<std::string> ();
+	}
+	return input_choices[row];
 }
 
 std::string
@@ -945,6 +1054,7 @@ AddRouteDialog::on_show ()
 
 	refill_route_groups ();
 	refill_channel_setups ();
+	update_input_choice ();
 
 	Dialog::on_show ();
 }
