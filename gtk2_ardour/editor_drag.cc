@@ -5452,12 +5452,15 @@ TimeFXDrag::start_grab (GdkEvent* event, Gdk::Cursor* cursor)
 	Drag::start_grab (event, cursor);
 
 	editing_context.get_selection ().add (_primary);
-	timepos_t where (_primary->region ()->position ());
-	setup_snap_delta (_primary->region ()->position ());
 
-	timepos_t clicked_pos = adjusted_current_time (event);
-	show_verbose_cursor_duration (where, clicked_pos, 0);
-	_dragging_start = clicked_pos < _primary->region ()->position () + _primary->region ()->length ().scale(ratio_t(1, 2));
+	std::shared_ptr<Region> r = _primary->region ();
+	timepos_t const         grabbed (editing_context.canvas_event_time (event));
+
+	/* the end that is nearer to the mouse is pulled, the other one stays */
+	_dragging_start = grabbed < r->position () + r->length ().scale (ratio_t (1, 2));
+	_grabbed        = grabbed;
+	_edge           = _dragging_start ? r->position () : r->end_position ();
+	show_verbose_cursor_duration (r->position (), r->end_position (), 0);
 }
 
 void
@@ -5467,25 +5470,36 @@ TimeFXDrag::motion (GdkEvent* event, bool)
 	StreamView*                       cv = rv->get_time_axis_view ().view ();
 	pair<TimeAxisView*, double> const tv = _editor.trackview_by_y_position (grab_y ());
 
-	int       layer  = tv.first->layer_display () == Overlaid ? 0 : tv.second;
-	int       layers = tv.first->layer_display () == Overlaid ? 1 : cv->layers ();
-	timepos_t pf (editing_context.canvas_event_time (event) + snap_delta (event->button.state));
+	int layer  = tv.first->layer_display () == Overlaid ? 0 : tv.second;
+	int layers = tv.first->layer_display () == Overlaid ? 1 : cv->layers ();
 
-	editing_context.snap_to_with_modifier (pf, event);
-	pf.shift_earlier (snap_delta (event->button.state));
+	/* the end moves as far as the mouse did, wherever the region was grabbed */
+	std::shared_ptr<Region> r   = rv->region ();
+	timepos_t const         now (editing_context.canvas_event_time (event));
+	timepos_t const         was (_dragging_start ? r->position () : r->end_position ());
+	timepos_t               edge (was);
 
-	if (_dragging_start) {
-		if (pf < rv->region ()->end_position ()) {
-			rv->get_time_axis_view ().show_timestretch (pf, rv->region ()->end_position (), layers, layer);
-
-		}
+	if (now > _grabbed) {
+		edge = was + _grabbed.distance (now);
+	} else if (timecnt_t (was) > now.distance (_grabbed)) {
+		edge = was.earlier (now.distance (_grabbed));
 	} else {
-		if (pf > rv->region ()->position ()) {
-			rv->get_time_axis_view ().show_timestretch (rv->region ()->position (), pf, layers, layer);
-		}
+		edge = timepos_t (was.time_domain ());
 	}
+	editing_context.snap_to_with_modifier (edge, event);
 
-	show_verbose_cursor_duration (_primary->region ()->position (), pf);
+	/* at least a tenth of its length is left */
+	timecnt_t const least = r->length ().scale (ratio_t (1, 10));
+	if (_dragging_start) {
+		edge = std::min (edge, r->end_position ().earlier (least));
+		rv->get_time_axis_view ().show_timestretch (edge, r->end_position (), layers, layer);
+		show_verbose_cursor_duration (edge, r->end_position ());
+	} else {
+		edge = std::max (edge, r->position () + least);
+		rv->get_time_axis_view ().show_timestretch (r->position (), edge, layers, layer);
+		show_verbose_cursor_duration (r->position (), edge);
+	}
+	_edge = edge;
 }
 
 void
@@ -5516,23 +5530,7 @@ TimeFXDrag::finished (GdkEvent* event, bool movement_occurred)
 
 	_primary->get_time_axis_view ().hide_timestretch ();
 
-	timepos_t adjusted_pos = adjusted_current_time (event);
-	timecnt_t newlen;
-
-	if (_dragging_start) {
-		if (adjusted_pos > _primary->region ()->end_position ()) {
-			/* forwards drag of the right edge - not usable */
-			return;
-		}
-		newlen = _primary->region ()->end_position ().distance (adjusted_pos);
-	} else {
-		if (adjusted_pos < _primary->region ()->position ()) {
-			/* backwards drag of the left edge - not usable */
-			return;
-		}
-		newlen = _primary->region ()->position ().distance (adjusted_pos);
-	}
-
+	timecnt_t const newlen = _dragging_start ? _edge.distance (_primary->region ()->end_position ()) : _primary->region ()->position ().distance (_edge);
 
 	if (_primary->region ()->length ().time_domain () == Temporal::BeatTime) {
 		ratio = ratio_t (newlen.ticks (), _primary->region ()->length ().ticks ());
@@ -5545,6 +5543,10 @@ TimeFXDrag::finished (GdkEvent* event, bool movement_occurred)
 	   equivalent regions, so just use the current region
 	   selection.
 	*/
+
+	if (ratio == ratio_t (1, 1)) {
+		return;
+	}
 
 	if (_editor.time_stretch (editing_context.get_selection ().regions, ratio, _dragging_start) == -1) {
 		error << _("An error occurred while executing time stretch operation") << endmsg;

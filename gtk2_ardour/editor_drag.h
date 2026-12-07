@@ -1386,7 +1386,9 @@ public:
 	void finished (GdkEvent *, bool);
 	void aborted (bool);
 private:
-	bool _dragging_start;
+	bool                _dragging_start;
+	Temporal::timepos_t _grabbed; ///< where the region was grabbed
+	Temporal::timepos_t _edge;    ///< the new position of the pulled end
 };
 
 /** Drag in range select mode */

@@ -50,7 +50,7 @@ are JXMPOSE's own.
 | `G` | Grab |
 | `R` | Range |
 | `C` | Cut |
-| `T` | Stretch |
+| `T` | Warp (stretch) |
 | `Y` | Grid |
 | `D` | Draw |
 | `E` | Content (edit inside regions) |

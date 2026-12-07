@@ -10,7 +10,7 @@ single key (no Ctrl or Alt needed), and the toolbar shows which is active.
 | `G` | **Grab** (hand) | select and move regions; drag a region's edge to shorten or lengthen it |
 | `R` | **Range** | select a stretch of time over one or more tracks (then copy, cut, loop or export it) |
 | `C` | **Cut** (scissors) | click a region to split it there |
-| `T` | **Stretch** | drag a region's edge to make it longer or shorter in time (time-stretch) |
+| `T` | **Warp** | grab a region and pull: its sound gets longer or shorter, the pitch stays. The end nearer to the mouse moves (it snaps to the grid). A click without pulling lets you type the length and choose the kind of sound |
 | `Y` | **Grid** | drag bar lines to adjust the tempo to a recording |
 | `D` | **Draw** (pencil) | draw MIDI notes, automation lines and new MIDI regions |
 | `E` | **Content** | edit inside regions: MIDI notes, automation points |

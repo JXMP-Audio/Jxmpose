@@ -62,6 +62,24 @@ using namespace PBD;
 using namespace Gtk;
 using namespace Gtkmm2ext;
 
+/** The time effects read a region's master sources, so repeated stretching always starts from the original. A region
+ *  edited in Edit Notes plays rendered audio and its master sources do not have the edits: for that one, a copy whose
+ *  master sources are what it plays. */
+static std::shared_ptr<AudioRegion>
+with_edits_as_master (std::shared_ptr<AudioRegion> r)
+{
+	if (!r->extra_xml (X_("JXNoteEdit"))) {
+		return r;
+	}
+	std::shared_ptr<AudioRegion> c = std::dynamic_pointer_cast<AudioRegion> (RegionFactory::create (std::shared_ptr<Region> (r), false));
+	if (!c) {
+		return r;
+	}
+	c->set_master_sources (r->sources ());
+	c->set_ancestral_data (timepos_t (0), timecnt_t (r->sources ().front ()->length ()), 1.f, 1.f);
+	return c;
+}
+
 /** @return -1 in case of error, 1 if operation was cancelled by the user, 0 if everything went ok */
 int
 Editor::time_stretch (RegionSelection& regions, Temporal::ratio_t const & ratio, bool fixed_end)
@@ -112,11 +130,11 @@ Editor::time_stretch (RegionSelection& regions, Temporal::ratio_t const & ratio,
 		timepos_t newpos;
 
 		if (fixed_end)
-			newpos = regions.front()->region()->end_position().earlier(stretch.results[0]->length());
+			newpos = (*i)->end_position().earlier(stretch.results[0]->length());
 		else
-			newpos = regions.front()->region()->position();
+			newpos = (*i)->position();
 
-		playlist->replace_region (regions.front()->region(), stretch.results[0], newpos);
+		playlist->replace_region (*i, stretch.results[0], newpos);
 		midi_playlists_affected.insert (playlist);
 	}
 
@@ -179,12 +197,17 @@ Editor::time_fx (RegionList& regions, Temporal::ratio_t ratio, bool pitching, bo
 	current_timefx = new TimeFXDialog (*this, pitching, oldlen, newlen, ratio, pos, fixed_end);
 	current_timefx->regions = regions;
 
-	switch (current_timefx->run ()) {
-	case RESPONSE_ACCEPT:
-		break;
-	default:
-		current_timefx->hide ();
-		return -1;
+	/* dragged with the Warp tool: the new length is known, nothing to ask */
+	bool const ask = pitching || ratio == Temporal::ratio_t (1, 1);
+
+	if (ask) {
+		switch (current_timefx->run ()) {
+		case RESPONSE_ACCEPT:
+			break;
+		default:
+			current_timefx->hide ();
+			return -1;
+		}
 	}
 
 	current_timefx->status = 0;
@@ -344,6 +367,23 @@ Editor::time_fx (RegionList& regions, Temporal::ratio_t ratio, bool pitching, bo
 
 	current_timefx->start_updates ();
 
+	if (!ask) {
+		/* no clicks or keys until it is done, and a window with the progress only if it takes a while */
+		GtkWidget* const w = GTK_WIDGET (current_timefx->gobj ());
+		current_timefx->upper_button_box.hide ();
+		gtk_widget_realize (w);
+		gtk_grab_add (w);
+		int64_t const start = g_get_monotonic_time ();
+		while (!current_timefx->request.done && !current_timefx->request.cancel && g_get_monotonic_time () - start < 500000) {
+			gtk_main_iteration (); /* woken by the progress timer */
+		}
+		gtk_grab_remove (w);
+		if (!current_timefx->request.done && !current_timefx->request.cancel) {
+			current_timefx->set_response_sensitive (RESPONSE_ACCEPT, false);
+			current_timefx->present ();
+		}
+	}
+
 	while (!current_timefx->request.done && !current_timefx->request.cancel) {
 		gtk_main_iteration ();
 	}
@@ -405,7 +445,12 @@ Editor::do_timefx (bool fixed_end)
 
 		current_timefx->descend (1.0 / N);
 
-		if (fx->run (region, current_timefx)) {
+		std::shared_ptr<AudioRegion> const input = with_edits_as_master (region);
+		int const                          rv    = fx->run (input, current_timefx);
+		if (input != region) {
+			RegionFactory::map_remove (std::weak_ptr<Region> (input));
+		}
+		if (rv) {
 			current_timefx->request.cancel = true;
 			delete fx;
 			break;
