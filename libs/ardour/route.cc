@@ -539,13 +539,28 @@ Route::process_output_buffers (BufferSet& bufs,
 
 	for (auto const & proc : _processors) {
 
+		if (proc->frozen ()) {
+			/* the disk reader already delivered the result */
+			continue;
+		}
+
 		bool re_inject_oob_data = false;
+		bool plays_frozen       = false;
 
 		if (proc == _disk_reader) {
+			plays_frozen = _frozen_until && _frozen_until->frozen ();
+
 			/* ignore port-count from prior plugins, use DR's count.
 			 * see also Route::try_configure_processors_unlocked
 			 */
-			bufs.set_count (proc->output_streams());
+			bufs.set_count (plays_frozen ? _frozen_until->output_streams () : proc->output_streams());
+
+			if (plays_frozen) {
+				/* these channels do not come from the input */
+				for (BufferSet::audio_iterator i = bufs.audio_begin(); i != bufs.audio_end(); ++i) {
+					i->silence (nframes);
+				}
+			}
 
 			/* Well now, we've made it past the disk-writer and to the disk-reader.
 			 * Time to decide what to do about monitoring.
@@ -583,7 +598,7 @@ Route::process_output_buffers (BufferSet& bufs,
 		 * repeat.
 		 */
 
-		if (proc->active ()) {
+		if (proc->active ()) { /* frozen ones are not run, see above */
 			if (speed < 0) {
 				latency -= proc->effective_latency ();
 			} else {
@@ -597,9 +612,11 @@ Route::process_output_buffers (BufferSet& bufs,
 			proc->run (bufs, start_sample - latency, end_sample - latency, pspeed, nframes, proc != _processors.back());
 		}
 
-		bufs.set_count (proc->output_streams());
+		if (!plays_frozen) {
+			bufs.set_count (proc->output_streams());
+		}
 
-		if (re_inject_oob_data) {
+		if (re_inject_oob_data && (!plays_frozen || bufs.count ().n_midi () > 0)) {
 			write_out_of_band_data (bufs, nframes);
 		}
 
@@ -2018,6 +2035,7 @@ Route::configure_processors_unlocked (ProcessorStreams* err, PBD::RWLock::Writer
 
 	/* put invisible processors where they should be */
 	setup_invisible_processors ();
+	mark_frozen_processors ();
 
 	_in_configure_processors = true;
 
@@ -4877,7 +4895,7 @@ Route::update_signal_latency (bool apply_to_delayline, bool* delayline_update_ne
 			}
 		}
 		(*i)->set_output_latency (l_out);
-		if ((*i)->active ()) { // XXX
+		if ((*i)->active () && !(*i)->frozen ()) { // XXX
 			l_out += (*i)->effective_latency ();
 		}
 	}
@@ -4923,7 +4941,7 @@ Route::update_signal_latency (bool apply_to_delayline, bool* delayline_update_ne
 
 		proc->set_input_latency (l_in);
 		proc->set_capture_offset (in_latency);
-		if (proc->active ()) {
+		if (proc->active () && !proc->frozen ()) {
 			l_in += proc->effective_latency ();
 		}
 	}
@@ -5661,7 +5679,7 @@ Route::set_private_port_latencies (bool playback) const
 	*/
 
 	for (auto & proc : _processors) {
-		if (proc->active ()) {
+		if (proc->active () && !proc->frozen ()) {
 			own_latency += proc->effective_latency ();
 		}
 	}
@@ -6173,6 +6191,36 @@ Route::can_freeze_processor (std::shared_ptr<Processor> p, bool allow_routing) c
 	}
 
 	return true;
+}
+
+/** Caller must hold the process lock and the processor lock */
+void
+Route::mark_frozen_processors ()
+{
+	ProcessorList::iterator reader = _processors.end ();
+	ProcessorList::iterator until  = _processors.end ();
+
+	for (ProcessorList::iterator i = _processors.begin (); i != _processors.end (); ++i) {
+		(*i)->set_frozen (false);
+		if (*i == _disk_reader) {
+			reader = i;
+		} else if (_frozen_until && *i == _frozen_until && reader != _processors.end ()) {
+			until = i;
+		}
+	}
+
+	if (until == _processors.end ()) {
+		/* not frozen, or the processor is gone: play the track as it is */
+		if (_frozen_until) {
+			_frozen_until->set_frozen (false);
+		}
+		return;
+	}
+
+	++until;
+	for (ProcessorList::iterator i = ++reader; i != until; ++i) {
+		(*i)->set_frozen (true);
+	}
 }
 
 bool

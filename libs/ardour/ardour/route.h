@@ -629,6 +629,11 @@ protected:
 
 	bool can_freeze_processor (std::shared_ptr<Processor>, bool allow_routing = false) const;
 
+	/** The last processor whose result is part of the audio that a frozen MIDI track plays. All processors
+	 *  from the disk reader to this one are skipped. Null if the track is not frozen. */
+	std::shared_ptr<Processor> _frozen_until;
+	void mark_frozen_processors ();
+
 	bool           _active;
 	samplecnt_t    _signal_latency;
 	samplecnt_t    _output_latency;

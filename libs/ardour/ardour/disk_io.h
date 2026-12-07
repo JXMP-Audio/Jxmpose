@@ -104,6 +104,7 @@ public:
 
 	virtual void playlist_modified () {}
 	virtual int use_playlist (DataType, std::shared_ptr<Playlist>);
+	void drop_playlist (DataType);
 
 	virtual void adjust_buffering() = 0;
 
@@ -178,7 +179,10 @@ protected:
 	int remove_channel_from (std::shared_ptr<ChannelList>, uint32_t how_many);
 
 	std::shared_ptr<Playlist> _playlists[DataType::num_types];
-	PBD::ScopedConnectionList playlist_connections;
+	PBD::ScopedConnectionList playlist_connections[DataType::num_types];
+
+	/** audio channels in addition to the configured ones (a frozen MIDI track plays audio) */
+	uint32_t _frozen_channels = 0;
 
 	virtual void playlist_changed (const PBD::PropertyChange&) {}
 	virtual void playlist_deleted (std::weak_ptr<Playlist>);

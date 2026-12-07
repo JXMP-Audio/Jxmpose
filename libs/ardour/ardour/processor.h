@@ -79,6 +79,11 @@ class LIBARDOUR_API Processor : public SessionObject, public Automatable, public
 
 	virtual bool does_routing() const { return false; }
 
+	/** true while the track plays a rendered version of what this processor does: it is not run and adds
+	 *  no latency. Nothing else about it changes (see Route::mark_frozen_processors) */
+	bool frozen () const { return _frozen; }
+	void set_frozen (bool yn) { _frozen = yn; } ///< caller holds the process lock
+
 	bool get_next_ab_is_active () const { return _next_ab_is_active; }
 	void set_next_ab_is_active (bool yn) { _next_ab_is_active = yn; }
 
@@ -179,6 +184,7 @@ protected:
 	int       _pending_active;
 	bool      _active;
 	bool      _next_ab_is_active;
+	bool      _frozen = false;
 	bool      _configured;
 	ChanCount _configured_input;
 	ChanCount _configured_output;

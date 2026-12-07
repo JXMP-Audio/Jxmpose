@@ -103,6 +103,13 @@ public:
 	LIBARDOUR_API void playlist_modified ();
 	LIBARDOUR_API void reset_tracker ();
 
+	/** number of audio channels to play on a track without audio input (frozen MIDI track).
+	 *  It is used by the next configure_io (), caller must hold the process lock */
+	void set_frozen_channels (uint32_t n) { _frozen_channels = n; }
+
+	/** the notes of the MIDI playlist have been collected anew, emitted in the butler thread */
+	PBD::Signal<void()> MidiRendered;
+
 	LIBARDOUR_API bool declick_in_progress () const;
 
 	LIBARDOUR_API void set_need_midi_catchup (bool);

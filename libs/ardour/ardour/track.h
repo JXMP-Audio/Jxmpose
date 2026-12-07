@@ -219,6 +219,7 @@ protected:
 	struct FreezeRecord {
 		FreezeRecord()
 			: have_mementos(false)
+			, state (NoFreeze)
 		{}
 
 		~FreezeRecord();

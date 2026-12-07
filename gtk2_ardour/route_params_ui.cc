@@ -206,7 +206,7 @@ void
 RouteParams_UI::map_frozen()
 {
 	ENSURE_GUI_THREAD (*this, &RouteParams_UI::map_frozen)
-	std::shared_ptr<AudioTrack> at = std::dynamic_pointer_cast<AudioTrack>(_route);
+	std::shared_ptr<Track> at = std::dynamic_pointer_cast<Track>(_route);
 	if (at && insert_box) {
 		switch (at->freeze_state()) {
 			case AudioTrack::Frozen:
@@ -238,7 +238,7 @@ RouteParams_UI::setup_processor_boxes()
 		insert_box = new ProcessorBox (_session, std::bind (&RouteParams_UI::plugin_selector, this), _p_selection, 0);
 		insert_box->set_route (_route);
 
-		std::shared_ptr<AudioTrack> at = std::dynamic_pointer_cast<AudioTrack>(_route);
+		std::shared_ptr<Track> at = std::dynamic_pointer_cast<Track>(_route);
 		if (at) {
 			at->FreezeChange.connect (route_connections, invalidator (*this), std::bind (&RouteParams_UI::map_frozen, this), gui_context());
 		}

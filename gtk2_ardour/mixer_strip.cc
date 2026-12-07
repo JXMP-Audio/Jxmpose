@@ -1692,7 +1692,7 @@ MixerStrip::map_frozen ()
 {
 	ENSURE_GUI_THREAD (*this, &MixerStrip::map_frozen)
 
-	std::shared_ptr<AudioTrack> at = audio_track();
+	std::shared_ptr<Track> at = track ();
 
 	bool en   = _route->active () || ARDOUR::Profile->get_mixbus();
 

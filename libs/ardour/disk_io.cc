@@ -172,7 +172,7 @@ DiskIOProcessor::configure_io (ChanCount in, ChanCount out)
 		RCUWriter<ChannelList> writer (channels);
 		std::shared_ptr<ChannelList> c = writer.get_copy();
 
-		uint32_t n_audio = in.n_audio();
+		uint32_t n_audio = max (in.n_audio(), _frozen_channels);
 
 		if (n_audio > c->size()) {
 			add_channel_to (c, n_audio - c->size());
@@ -303,7 +303,7 @@ DiskIOProcessor::use_playlist (DataType dt, std::shared_ptr<Playlist> playlist)
 		return 0;
 	}
 
-	playlist_connections.drop_connections ();
+	playlist_connections[dt].drop_connections ();
 
 	if (_playlists[dt]) {
 		_playlists[dt]->release();
@@ -312,14 +312,26 @@ DiskIOProcessor::use_playlist (DataType dt, std::shared_ptr<Playlist> playlist)
 	_playlists[dt] = playlist;
 	playlist->use();
 
-	playlist->ContentsChanged.connect_same_thread (playlist_connections, std::bind (&DiskIOProcessor::playlist_modified, this));
-	playlist->LayeringChanged.connect_same_thread (playlist_connections, std::bind (&DiskIOProcessor::playlist_modified, this));
-	playlist->DropReferences.connect_same_thread (playlist_connections, std::bind (&DiskIOProcessor::playlist_deleted, this, std::weak_ptr<Playlist>(playlist)));
-	playlist->RangesMoved.connect_same_thread (playlist_connections, std::bind (&DiskIOProcessor::playlist_ranges_moved, this, _1, _2));
+	playlist->ContentsChanged.connect_same_thread (playlist_connections[dt], std::bind (&DiskIOProcessor::playlist_modified, this));
+	playlist->LayeringChanged.connect_same_thread (playlist_connections[dt], std::bind (&DiskIOProcessor::playlist_modified, this));
+	playlist->DropReferences.connect_same_thread (playlist_connections[dt], std::bind (&DiskIOProcessor::playlist_deleted, this, std::weak_ptr<Playlist>(playlist)));
+	playlist->RangesMoved.connect_same_thread (playlist_connections[dt], std::bind (&DiskIOProcessor::playlist_ranges_moved, this, _1, _2));
 
 	DEBUG_TRACE (DEBUG::DiskIO, string_compose ("%1 now using playlist %1 (%2)\n", name(), playlist->name(), playlist->id()));
 
 	return 0;
+}
+
+/** stop using a playlist of this type, caller must hold the process lock */
+void
+DiskIOProcessor::drop_playlist (DataType dt)
+{
+	playlist_connections[dt].drop_connections ();
+
+	if (_playlists[dt]) {
+		_playlists[dt]->release ();
+		_playlists[dt].reset ();
+	}
 }
 
 DiskIOProcessor::ChannelInfo::ChannelInfo (samplecnt_t bufsize)

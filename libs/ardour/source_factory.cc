@@ -333,13 +333,13 @@ SourceFactory::createExternal (DataType type, Session& s, const string& path,
 
 std::shared_ptr<Source>
 SourceFactory::createWritable (DataType type, Session& s, const std::string& path,
-                               samplecnt_t rate, bool announce, bool defer_peaks)
+                               samplecnt_t rate, bool announce, bool defer_peaks, bool force_float)
 {
 	/* this might throw failed_constructor(), which is OK */
 
 	if (type == DataType::AUDIO) {
 		Source*                   src = new SndFileSource (s, path, string (),
-                                                 s.config.get_native_file_data_format (),
+                                                 force_float ? FormatFloat : s.config.get_native_file_data_format (),
                                                  s.config.get_native_file_header_format (),
                                                  rate,
                                                  SndFileSource::default_writable_flags);

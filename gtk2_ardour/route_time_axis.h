@@ -237,7 +237,7 @@ protected:
 
 	void timestretch (samplepos_t start, samplepos_t end);
 	void speed_changed ();
-	void map_frozen ();
+	virtual void map_frozen ();
 	void color_handler ();
 	void selected_changed ();
 	void region_view_added (RegionView*);

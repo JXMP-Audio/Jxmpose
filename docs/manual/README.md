@@ -24,7 +24,7 @@ it.
 8. [The MIDI editor](midi-editor.md) — Key, Drum and Score
 9. [The chord track](chord-track.md) — chord pads, circle of fifths, chords to MIDI
 10. [Edit Notes: correcting a vocal](edit-notes.md)
-11. [Mixing](mixing.md) — mixer, plugins, channel strip, Quick Controls, loudness
+11. [Mixing](mixing.md) — mixer, plugins, channel strip, Quick Controls, Freeze, loudness
 12. [Bundled plugins](plugins.md) — the ten JX plugins, control by control
 13. [Exporting your song](export.md) — export and streaming
 14. [Customising](customising.md) — look, preferences, your own shortcuts

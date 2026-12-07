@@ -40,11 +40,14 @@
 #include "evoral/midi_util.h"
 
 #include "ardour/amp.h"
+#include "ardour/audioengine.h"
+#include "ardour/audioregion.h"
 #ifdef HAVE_BEATBOX
 #include "ardour/beatbox.h"
 #endif
 #include "ardour/buffer_set.h"
 #include "ardour/debug.h"
+#include "ardour/chord_generator.h"
 #include "ardour/delivery.h"
 #include "ardour/disk_reader.h"
 #include "ardour/disk_writer.h"
@@ -56,9 +59,12 @@
 #include "ardour/midi_track.h"
 #include "ardour/monitor_control.h"
 #include "ardour/parameter_types.h"
+#include "ardour/playlist_factory.h"
+#include "ardour/plugin_insert.h"
 #include "ardour/port.h"
 #include "ardour/processor.h"
 #include "ardour/profile.h"
+#include "ardour/region_factory.h"
 #include "ardour/route_group_specialized.h"
 #include "ardour/session.h"
 #include "ardour/session_playlists.h"
@@ -92,6 +98,7 @@ MidiTrack::MidiTrack (Session& sess, string name, TrackMode mode)
 	, _restore_pgm_on_load (true)
 	, _last_seen_external_midi_note (-1)
 	, _chase_notes (true)
+	, _frozen_fingerprint (0)
 {
 	_session.SessionLoaded.connect_same_thread (*this, std::bind (&MidiTrack::restore_controls, this));
 
@@ -120,6 +127,8 @@ MidiTrack::init ()
 
 	_disk_writer->set_note_mode (_note_mode);
 	_disk_reader->reset_tracker ();
+
+	_disk_reader->MidiRendered.connect_same_thread (*this, std::bind (&MidiTrack::check_frozen_notes, this));
 
 	_disk_writer->DataRecorded.connect_same_thread (*this, std::bind (&MidiTrack::data_recorded, this, _1));
 
@@ -266,25 +275,15 @@ XMLNode&
 MidiTrack::state(bool save_template) const
 {
 	XMLNode& root (Track::state (save_template));
-	XMLNode* freeze_node;
 	char buf[64];
 
-	if (_freeze_record.playlist) {
-		XMLNode* inode;
-
-		freeze_node = new XMLNode (X_("freeze-info"));
-		freeze_node->set_property ("playlist", _freeze_record.playlist->name());
-		freeze_node->set_property ("playlist-id", _freeze_record.playlist->id().to_s());
-		freeze_node->set_property ("state", _freeze_record.state);
-
-		for (vector<FreezeRecordProcessorInfo*>::const_iterator i = _freeze_record.processor_info.begin(); i != _freeze_record.processor_info.end(); ++i) {
-			inode = new XMLNode (X_("processor"));
-			inode->set_property (X_("id"), id());
-			inode->add_child_copy ((*i)->state);
-
-			freeze_node->add_child_nocopy (*inode);
-		}
-
+	if (_freeze_record.state == Frozen && _frozen_until && !save_template) {
+		/* not "freeze-info", there the playlist is the one to go back to */
+		XMLNode* freeze_node = new XMLNode (X_("midi-freeze"));
+		freeze_node->set_property ("playlist-id", _freeze_record.playlist->id ());
+		freeze_node->set_property ("until", _frozen_until->id ());
+		freeze_node->set_property ("channels", _frozen_until->output_streams ().n_audio ());
+		freeze_node->set_property ("notes", _frozen_fingerprint);
 		root.add_child_nocopy (*freeze_node);
 	}
 
@@ -315,9 +314,6 @@ MidiTrack::state(bool save_template) const
 void
 MidiTrack::set_state_part_two ()
 {
-	XMLNode* fnode;
-	XMLProperty const * prop;
-
 	/* This is called after all session state has been restored but before
 	   have been made ports and connections are established.
 	*/
@@ -326,54 +322,28 @@ MidiTrack::set_state_part_two ()
 		return;
 	}
 
-	if ((fnode = find_named_node (*pending_state, X_("freeze-info"))) != 0) {
-
-		_freeze_record.state = Frozen;
-
-		for (vector<FreezeRecordProcessorInfo*>::iterator i = _freeze_record.processor_info.begin(); i != _freeze_record.processor_info.end(); ++i) {
-			delete *i;
-		}
-		_freeze_record.processor_info.clear ();
-
-		std::shared_ptr<Playlist> freeze_pl;
-		if ((prop = fnode->property (X_("playlist-id"))) != 0) {
-			freeze_pl = _session.playlists()->by_id (prop->value());
-		} else if ((prop = fnode->property (X_("playlist"))) != 0) {
-			freeze_pl = _session.playlists()->by_name (prop->value());
-		}
-		if (freeze_pl) {
-			_freeze_record.playlist = std::dynamic_pointer_cast<MidiPlaylist> (freeze_pl);
-			_freeze_record.playlist->use();
-		} else {
-			_freeze_record.playlist.reset ();
-			_freeze_record.state = NoFreeze;
-			return;
-		}
-
-
-		fnode->get_property (X_("state"), _freeze_record.state);
-
-		XMLNodeConstIterator citer;
-		XMLNodeList clist = fnode->children();
-
-		std::string str;
-		for (citer = clist.begin(); citer != clist.end(); ++citer) {
-			if ((*citer)->name() != X_("processor")) {
-				continue;
-			}
-
-			if (!(*citer)->get_property (X_("id"), str)) {
-				continue;
-			}
-
-			FreezeRecordProcessorInfo* frii = new FreezeRecordProcessorInfo (*((*citer)->children().front()),
-										   std::shared_ptr<Processor>());
-			frii->id = str;
-			_freeze_record.processor_info.push_back (frii);
-		}
+	XMLNode* fnode = find_named_node (*pending_state, X_("midi-freeze"));
+	if (!fnode) {
+		return;
 	}
 
-	return;
+	PBD::ID playlist_id;
+	PBD::ID until_id;
+	uint32_t channels;
+	if (!fnode->get_property ("playlist-id", playlist_id) || !fnode->get_property ("until", until_id) || !fnode->get_property ("channels", channels)) {
+		return;
+	}
+	fnode->get_property ("notes", _frozen_fingerprint);
+
+	std::shared_ptr<Playlist>  pl    = _session.playlists ()->by_id (playlist_id);
+	std::shared_ptr<Processor> until = processor_by_id (until_id);
+
+	if (!pl || !until) {
+		warning << string_compose (_("The frozen audio of track \"%1\" is missing, the track plays its notes."), name ()) << endmsg;
+		return;
+	}
+
+	play_frozen (until, channels, pl);
 }
 
 void
@@ -636,6 +606,7 @@ MidiTrack::export_stuff (BufferSet&                   buffers,
 		for (MidiBuffer::iterator i = buf.begin(); i != buf.end(); ++i) {
 			MidiBuffer::TimeType *t = i.timeptr ();
 			*t -= start;
+			_rendered_notes.track (*i);
 		}
 		bounce_process (buffers, start, nframes, endpoint, include_endpoint, for_export, for_freeze);
 	}
@@ -661,16 +632,238 @@ MidiTrack::bounceable (std::shared_ptr<Processor> endpoint, bool include_endpoin
 	return false; // a lie, Session::write_one_track can handle this.
 }
 
-void
-MidiTrack::freeze_me (InterThreadInfo& /*itt*/)
+/** The last plugin before the fader that can be rendered, if there is audio at that point. */
+std::shared_ptr<Processor>
+MidiTrack::freeze_endpoint () const
 {
-	std::cerr << "MIDI freeze currently unsupported" << std::endl;
+	PBD::RWLock::ReaderLock lm (_processor_lock);
+
+	std::shared_ptr<Processor> rv;
+	bool                       seen_reader = false;
+
+	for (auto const& p : _processors) {
+		if (p == _amp) {
+			break;
+		}
+		if (p == _disk_reader) {
+			seen_reader = true;
+			continue;
+		}
+		if (!seen_reader) {
+			continue;
+		}
+		if (!can_freeze_processor (p)) {
+			/* sends and inserts still work while the track is frozen, and all that follows */
+			break;
+		}
+		if (std::dynamic_pointer_cast<PluginInsert> (p)) {
+			rv = p;
+		}
+	}
+
+	if (!rv || rv->output_streams ().n_audio () == 0) {
+		return std::shared_ptr<Processor> ();
+	}
+
+	return rv;
+}
+
+bool
+MidiTrack::can_freeze () const
+{
+	return freeze_endpoint () != 0;
+}
+
+uint64_t
+MidiTrack::notes_fingerprint () const
+{
+	uint64_t h   = 14695981039346656037ull; /* FNV-1a */
+	auto     add = [&h] (uint64_t v) { h = (h ^ v) * 1099511628211ull; };
+
+	std::shared_ptr<MidiPlaylist> mpl = _disk_reader->midi_playlist ();
+	if (mpl) {
+		RTMidiBuffer const& rt (*mpl->rendered ());
+		for (size_t n = 0; n < rt.size (); ++n) {
+			uint32_t       size;
+			uint8_t const* data = rt.bytes (rt[n], size);
+			add (rt[n].timestamp);
+			for (uint32_t i = 0; i < size; ++i) {
+				add (data[i]);
+			}
+		}
+	}
+
+	if (_chord_generator) {
+		add (_chord_generator->fingerprint ());
+	}
+
+	return h;
+}
+
+void
+MidiTrack::check_frozen_notes ()
+{
+	if (_freeze_record.state != Frozen || _session.loading () || _session.deletion_in_progress ()) {
+		return;
+	}
+
+	if (_session.solo_selection_active ()) {
+		/* only some regions are collected for the moment */
+		return;
+	}
+
+	if (_disk_reader->midi_playlist () && _disk_reader->midi_playlist ()->rendered ()->reversed ()) {
+		return;
+	}
+
+	if (notes_fingerprint () != _frozen_fingerprint) {
+		FrozenNotesChanged (); /* EMIT SIGNAL */
+	}
+}
+
+void
+MidiTrack::play_frozen (std::shared_ptr<Processor> until, uint32_t channels, std::shared_ptr<Playlist> pl)
+{
+	_freeze_record.playlist = pl;
+	_freeze_record.state    = Frozen;
+	pl->use ();
+
+	{
+		PBD::Mutex::Lock lx (AudioEngine::instance ()->process_lock ());
+		_disk_reader->use_playlist (DataType::AUDIO, pl);
+		_disk_reader->set_frozen_channels (channels);
+		_frozen_until = until;
+		if (!_session.loading ()) {
+			/* otherwise the session does that later */
+			configure_processors (0);
+		}
+	}
+
+	if (_chord_generator) {
+		_chord_generator->Changed.connect_same_thread (_chord_connection, std::bind (&MidiTrack::check_frozen_notes, this));
+	}
+
+	processor_latency_changed (); /* EMIT SIGNAL */
+	FreezeChange (); /* EMIT SIGNAL */
+}
+
+void
+MidiTrack::freeze_me (InterThreadInfo& itt)
+{
+	if (_freeze_record.state == Frozen) {
+		return;
+	}
+
+	std::shared_ptr<Processor>    until = freeze_endpoint ();
+	std::shared_ptr<MidiPlaylist> mpl   = _disk_reader->midi_playlist ();
+
+	if (!until || !mpl) {
+		return;
+	}
+
+	/* Some instruments and effects play on their own, with the transport, so take all of the session */
+	samplepos_t start = _session.current_start_sample ();
+	samplepos_t end   = _session.current_end_sample ();
+
+	if (!mpl->empty ()) {
+		std::pair<timepos_t, timepos_t> const extent = mpl->get_extent ();
+		const samplepos_t                     first  = extent.first.samples ();
+		const samplepos_t                     last   = extent.second.samples ();
+		start = end > start ? std::min (start, first) : first;
+		end   = std::max (end, last);
+	}
+
+	/* the notes are collected in the background after an edit */
+	for (int i = 0; i < 200 && _disk_reader->pending_overwrite (); ++i) {
+		g_usleep (10000);
+	}
+
+	std::vector<std::shared_ptr<Source>> srcs;
+
+	_rendered_notes.reset ();
+
+	if (!_session.write_one_track (*this, start, end, false, srcs, itt, until, true, false, false,
+	                               string_compose (_("%1 frozen"), name ()), "", 30 * _session.sample_rate ())) {
+		/* cancelled in the middle of it: the plugins go on, so end what sounds */
+		_rendered_notes.resolve_notes (_immediate_events, 0);
+		for (uint8_t channel = 0; channel <= 0xF; channel++) {
+			uint8_t ev[3] = { ((uint8_t) (MIDI_CMD_CONTROL | channel)), ((uint8_t) MIDI_CTL_SUSTAIN), 0 };
+			write_immediate_event (Evoral::MIDI_EVENT, 3, ev);
+		}
+		return;
+	}
+
+	string   playlist_name;
+	uint32_t n = 1;
+	do {
+		playlist_name = string_compose ("<F%2>%1", mpl->name (), n++);
+	} while (_session.playlists ()->by_name (playlist_name));
+
+	PropertyList plist;
+	plist.add (Properties::start, timepos_t (0));
+	plist.add (Properties::length, srcs[0]->length ());
+	plist.add (Properties::name, playlist_name);
+	plist.add (Properties::whole_file, true);
+
+	std::shared_ptr<Region>      region (RegionFactory::create (srcs, plist, false));
+	std::shared_ptr<AudioRegion> ar = std::dynamic_pointer_cast<AudioRegion> (region);
+	if (ar) {
+		/* a drum at the very start must keep its attack */
+		ar->set_fade_in_active (false);
+	}
+
+	/* no set_orig_track_id (): it is not one of the playlists that can be selected for this track */
+	std::shared_ptr<Playlist> pl = PlaylistFactory::create (DataType::AUDIO, _session, playlist_name, false);
+	pl->add_region (region, timepos_t (start));
+	pl->set_frozen (true);
+	region->set_locked (true);
+
+	_record_enable_control->set_value (0, Controllable::NoGroup);
+	_frozen_fingerprint = notes_fingerprint ();
+
+	play_frozen (until, until->output_streams ().n_audio (), pl);
+	_session.set_dirty ();
 }
 
 void
 MidiTrack::unfreeze ()
 {
+	if (_freeze_record.state != Frozen) {
+		return;
+	}
+
+	std::shared_ptr<Playlist> pl = _freeze_record.playlist;
+
+	_chord_connection.disconnect ();
+
+	{
+		PBD::Mutex::Lock lx (AudioEngine::instance ()->process_lock ());
+		_frozen_until.reset ();
+		_disk_reader->drop_playlist (DataType::AUDIO);
+		_disk_reader->set_frozen_channels (0);
+
+		foreach_processor ([] (std::weak_ptr<Processor> wp) {
+			std::shared_ptr<Processor> p = wp.lock ();
+			if (p && p->frozen ()) {
+				/* no remains of what was played before */
+				p->flush ();
+			}
+		});
+
+		configure_processors (0);
+	}
+
+	_freeze_record.playlist.reset ();
 	_freeze_record.state = UnFrozen;
+
+	if (pl) {
+		/* The files stay until "Clean-up Unused Sources": a saved session or a snapshot may use them. */
+		pl->release ();
+		pl->drop_references ();
+	}
+
+	processor_latency_changed (); /* EMIT SIGNAL */
+	_session.set_dirty ();
 	FreezeChange (); /* EMIT SIGNAL */
 }
 
@@ -1006,6 +1199,11 @@ MidiTrack::monitoring_changed (bool self, Controllable::GroupControlDisposition 
 MonitorState
 MidiTrack::monitoring_state () const
 {
+	if (_freeze_record.state == Frozen) {
+		/* there is no instrument that could play the input */
+		return MonitoringDisk;
+	}
+
 	MonitorState ms = Track::monitoring_state();
 	if (ms == MonitoringSilence) {
 		/* MIDI always monitor input as fallback */

@@ -68,6 +68,12 @@ public:
 	/** rebuild the timeline from the track's playlist now (called on its own on playlist, region and tempo changes) */
 	void rebuild ();
 
+	/** a number that changes with the notes that are played */
+	uint64_t fingerprint () const;
+
+	/** the notes that are played may have changed (emitted in the thread that changed them) */
+	PBD::Signal<void()> Changed;
+
 protected:
 	XMLNode& state () const;
 

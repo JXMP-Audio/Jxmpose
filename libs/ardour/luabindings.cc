@@ -508,6 +508,25 @@ LuaBindings::stddef (lua_State* L)
 		.endNamespace ();
 }
 
+/* While a track is bounced or frozen, its plugins run as if the session was playing. Scripts (arpeggiators) must
+ * not be told otherwise, or the result differs from what one hears. */
+
+static int
+session_transport_state_rolling (lua_State* L)
+{
+	Session const* const s = luabridge::Userdata::get <Session> (L, 1, true);
+	luabridge::Stack<bool>::push (L, s->bounce_processing () || s->transport_state_rolling ());
+	return 1;
+}
+
+static int
+session_transport_rolling (lua_State* L)
+{
+	Session const* const s = luabridge::Userdata::get <Session> (L, 1, true);
+	luabridge::Stack<bool>::push (L, s->bounce_processing () || s->transport_rolling ());
+	return 1;
+}
+
 void
 LuaBindings::common (lua_State* L)
 {
@@ -1652,6 +1671,10 @@ LuaBindings::common (lua_State* L)
 		.endClass ()
 
 		.deriveWSPtrClass <MidiTrack, Track> ("MidiTrack")
+		.addFunction ("can_freeze", &MidiTrack::can_freeze)
+		.addFunction ("freeze_me", &MidiTrack::freeze_me)
+		.addFunction ("unfreeze", &MidiTrack::unfreeze)
+		.addFunction ("frozen_playlist", &MidiTrack::frozen_playlist)
 		.addFunction ("write_immediate_event", &MidiTrack::write_immediate_event)
 		.addFunction ("set_input_active", &MidiTrack::set_input_active)
 		.addFunction ("input_active", &MidiTrack::input_active)
@@ -3199,8 +3222,8 @@ LuaBindings::common (lua_State* L)
 		.addFunction ("transport_speed", &Session::transport_speed)
 		.addFunction ("transport_stopped", &Session::transport_stopped)
 		.addFunction ("transport_stopped_or_stopping", &Session::transport_stopped_or_stopping)
-		.addFunction ("transport_state_rolling", &Session::transport_state_rolling)
-		.addFunction ("transport_rolling", &Session::transport_rolling)
+		.addExtCFunction ("transport_state_rolling", &session_transport_state_rolling)
+		.addExtCFunction ("transport_rolling", &session_transport_rolling)
 		.addFunction ("transport_will_roll_forwards", &Session::transport_will_roll_forwards)
 		.addFunction ("request_transport_speed", &Session::request_transport_speed)
 		.addFunction ("transport_sample", &Session::transport_sample)

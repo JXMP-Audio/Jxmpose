@@ -52,6 +52,13 @@
 
 #include "widgets/tooltips.h"
 
+#include "canvas/container.h"
+#include "canvas/rectangle.h"
+#include "canvas/text.h"
+
+#include "waveview/wave_view.h"
+
+#include "ardour/audioregion.h"
 #include "ardour/event_type_map.h"
 #include "ardour/midi_patch_manager.h"
 #include "ardour/midi_playlist.h"
@@ -70,6 +77,7 @@
 #include "ardour/region_factory.h"
 #include "ardour/route.h"
 #include "ardour/session.h"
+#include "ardour/session_event.h"
 #include "ardour/session_object.h"
 #include "ardour/source.h"
 #include "ardour/track.h"
@@ -83,6 +91,7 @@
 #include "enums.h"
 #include "ghostregion.h"
 #include "gui_thread.h"
+#include "interthread_progress_window.h"
 #include "keyboard.h"
 #include "midi_channel_selector.h"
 #include "midi_streamview.h"
@@ -129,6 +138,11 @@ MidiTimeAxisView::MidiTimeAxisView (PublicEditor& ed, Session* sess, ArdourCanva
 	, _step_edit_item (nullptr)
 	, controller_menu (nullptr)
 	, _step_editor (nullptr)
+	, _frozen_group (nullptr)
+	, _frozen_bg (nullptr)
+	, _frozen_frame (nullptr)
+	, _frozen_text (nullptr)
+	, _frozen_menu (nullptr)
 	, velocity_menu_item (nullptr)
 {
 	_midnam_model_selector.disable_scrolling();
@@ -183,6 +197,17 @@ MidiTimeAxisView::set_route (std::shared_ptr<Route> rt)
 	 * the creation of the piano roll / range scroomer as their visibility is set up
 	 * when our height is.
 	 */
+	if (is_midi_track ()) {
+		_freeze_button.set_name ("route button");
+		_freeze_button.set_icon (ArdourWidgets::ArdourIcon::Snowflake);
+		_freeze_button.set_tweaks (ArdourWidgets::ArdourButton::TrackHeader);
+		_freeze_button.signal_clicked.connect (sigc::mem_fun (*this, &MidiTimeAxisView::toggle_freeze));
+		controls_button_size_group->add_widget (_freeze_button);
+		controls_table.attach (_freeze_button, 5, 6, 0, 1, Gtk::SHRINK, Gtk::SHRINK, 0, 0);
+		_freeze_button.set_no_show_all ();
+		midi_track ()->FrozenNotesChanged.connect (*this, invalidator (*this), std::bind (&MidiTimeAxisView::frozen_notes_changed, this), gui_context ());
+	}
+
 	RouteTimeAxisView::set_route (rt);
 
 	_view->apply_color (Gtkmm2ext::gdk_color_to_rgba (color()), StreamView::RegionColor);
@@ -354,6 +379,11 @@ MidiTimeAxisView::first_idle ()
 
 MidiTimeAxisView::~MidiTimeAxisView ()
 {
+	_frozen_idle.disconnect ();
+	drop_frozen_view ();
+	delete _frozen_menu;
+	_frozen_menu = nullptr;
+
 	delete _view;
 	_view = nullptr;
 
@@ -384,6 +414,9 @@ void
 MidiTimeAxisView::processors_changed (RouteProcessorChange c)
 {
 	RouteTimeAxisView::processors_changed (c);
+	if (is_midi_track ()) {
+		map_frozen ();
+	}
 	maybe_trigger_model_change ();
 	update_patch_selector ();
 }
@@ -669,6 +702,284 @@ MidiTimeAxisView::set_height (uint32_t h, TrackHeightMode m, bool from_idle)
 	 * piano roll.
 	 */
 	RouteTimeAxisView::set_height (h, m, from_idle);
+	position_frozen_view ();
+}
+
+void
+MidiTimeAxisView::set_samples_per_pixel (double fpp)
+{
+	RouteTimeAxisView::set_samples_per_pixel (fpp);
+	position_frozen_view ();
+}
+
+/* ---- freeze ---- */
+
+bool
+MidiTimeAxisView::stop_transport_for_freeze ()
+{
+	if (_session->transport_stopped ()) {
+		return true;
+	}
+
+	_session->request_stop ();
+
+	for (int i = 0; i < 100 && !_session->transport_stopped (); ++i) {
+		Glib::usleep (10000);
+	}
+
+	if (_session->transport_stopped ()) {
+		return true;
+	}
+
+	ArdourMessageDialog d (_("The transport cannot be stopped, likely due to external timecode sync.\n"
+	                         "It must be stopped to freeze or unfreeze a track."));
+	d.set_title (_("Cannot freeze"));
+	d.run ();
+	return false;
+}
+
+namespace {
+struct FreezeJob {
+	std::shared_ptr<MidiTrack> track;
+	InterThreadInfo            itt;
+};
+}
+
+static void*
+midi_freeze_thread (void* arg)
+{
+	FreezeJob* job = static_cast<FreezeJob*> (arg);
+	Temporal::TempoMap::fetch ();
+	/* create event pool because we may need to talk to the session */
+	SessionEvent::create_per_thread_pool ("freeze events", 64);
+	job->track->freeze_me (job->itt);
+	job->itt.done = true;
+	return 0;
+}
+
+void
+MidiTimeAxisView::toggle_freeze ()
+{
+	if (!is_midi_track () || !_session) {
+		return;
+	}
+
+	if (midi_track ()->freeze_state () == Track::Frozen) {
+		unfreeze ();
+		return;
+	}
+
+	if (!midi_track ()->can_freeze ()) {
+		ArdourMessageDialog d (_("There is nothing to freeze: this track has no instrument before its fader."));
+		d.set_title (_("Cannot freeze"));
+		d.run ();
+		return;
+	}
+
+	if (!_session->writable () || _session->actively_recording () || !stop_transport_for_freeze ()) {
+		return;
+	}
+
+	if (_step_editor && midi_track ()->step_editing ()) {
+		stop_step_editing ();
+	}
+
+	FreezeJob job;
+	job.track = midi_track ();
+
+	InterthreadProgressWindow ipw (&job.itt, string_compose (_("Freezing %1"), _route->name ()), _("Cancel"));
+	ipw.set_size_request (380, -1);
+
+	pthread_create_and_store (X_("freezer"), &job.itt.thread, midi_freeze_thread, &job, 0);
+
+	while (!job.itt.done && !job.itt.cancel) {
+		gtk_main_iteration ();
+	}
+
+	pthread_join (job.itt.thread, 0);
+	job.itt.done = true;
+	ipw.hide ();
+
+	if (!job.itt.cancel && job.track->freeze_state () != Track::Frozen) {
+		ArdourMessageDialog d (_("The track could not be frozen. Is there enough space on the disk? See the Log window for details."));
+		d.set_title (_("Cannot freeze"));
+		d.run ();
+	}
+}
+
+void
+MidiTimeAxisView::unfreeze ()
+{
+	if (midi_track ()->freeze_state () == Track::Frozen && stop_transport_for_freeze ()) {
+		midi_track ()->unfreeze ();
+	}
+}
+
+void
+MidiTimeAxisView::frozen_notes_changed ()
+{
+	/* not inside of the operation that changed them */
+	if (!_frozen_idle.connected ()) {
+		_frozen_idle = Glib::signal_idle ().connect (sigc::bind_return (sigc::mem_fun (*this, &MidiTimeAxisView::frozen_notes_changed_idle), false));
+	}
+}
+
+void
+MidiTimeAxisView::frozen_notes_changed_idle ()
+{
+	if (midi_track ()->freeze_state () == Track::Frozen) {
+		info << string_compose (_("The notes of the frozen track \"%1\" were changed, so it is not frozen any more."), _route->name ()) << endmsg;
+		unfreeze ();
+	}
+}
+
+void
+MidiTimeAxisView::map_frozen ()
+{
+	RouteTimeAxisView::map_frozen ();
+
+	if (!is_midi_track ()) {
+		return;
+	}
+
+	ENSURE_GUI_THREAD (*this, &MidiTimeAxisView::map_frozen)
+
+	const bool frozen = midi_track ()->freeze_state () == Track::Frozen;
+
+	if (frozen) {
+		_freeze_button.set_fixed_colors (0x3d8fd1ff, 0x3d8fd1ff);
+		_freeze_button.set_active_state (Gtkmm2ext::ExplicitActive);
+		ArdourWidgets::set_tooltip (_freeze_button, _("Frozen: the track plays audio, its instrument and effects are off.\nClick to get the notes back"));
+	} else {
+		_freeze_button.reset_fixed_colors ();
+		_freeze_button.unset_active_state ();
+		ArdourWidgets::set_tooltip (_freeze_button, _("Freeze: play the instrument and the effects from an audio file, to save CPU"));
+	}
+
+	/* a track that sends its notes to another one has nothing to freeze */
+	if (frozen || midi_track ()->can_freeze ()) {
+		_freeze_button.show ();
+	} else {
+		_freeze_button.hide ();
+	}
+
+	std::shared_ptr<Playlist> pl = midi_track ()->frozen_playlist ();
+	if (frozen && pl && _frozen_group && _frozen_shown == pl->id ()) {
+		return;
+	}
+
+	drop_frozen_view ();
+
+	if (!frozen || !pl) {
+		return;
+	}
+	_frozen_shown = pl->id ();
+
+	std::shared_ptr<RegionList>  rl = pl->region_list ();
+	std::shared_ptr<AudioRegion> ar = rl->empty () ? std::shared_ptr<AudioRegion> () : std::dynamic_pointer_cast<AudioRegion> (rl->front ());
+	if (!ar) {
+		return;
+	}
+
+	UIConfiguration& uic (UIConfiguration::instance ());
+
+	_frozen_group = new ArdourCanvas::Container (_canvas_display);
+
+	_frozen_bg = new ArdourCanvas::Rectangle (_frozen_group);
+	_frozen_bg->set_outline (false);
+	_frozen_bg->set_fill_color (UINT_RGBA_CHANGE_A (uic.color ("midi track base"), 0xff));
+
+	_frozen_frame = new ArdourCanvas::Rectangle (_frozen_group);
+	_frozen_frame->set_outline (false);
+	_frozen_frame->set_fill_color (0x8b959e50);
+
+	/* more than two channels do not fit in a track */
+	const uint32_t n_chn = std::min<uint32_t> (2, ar->n_channels ());
+	for (uint32_t n = 0; n < n_chn; ++n) {
+		ArdourWaveView::WaveView* w = new ArdourWaveView::WaveView (_frozen_group, ar);
+		w->set_channel (n);
+		w->set_show_zero_line (false);
+		w->set_clip_level (uic.get_waveform_clip_level ());
+		w->set_logscaled (uic.get_waveform_scale () == Logarithmic);
+		w->set_shape (uic.get_waveform_shape () == Rectified ? ArdourWaveView::WaveView::Rectified : ArdourWaveView::WaveView::Normal);
+		w->set_fill_color (0xa9b7c3ff);
+		w->set_outline_color (0xa9b7c3ff);
+		w->set_clip_color (uic.color ("clipped waveform"));
+		_frozen_waves.push_back (w);
+	}
+
+	_frozen_text = new ArdourCanvas::Text (_frozen_group);
+	_frozen_text->set_font_description (uic.get_SmallFont ());
+	_frozen_text->set_color (0xdfe8efff);
+	_frozen_text->set (_("Frozen"));
+
+	_frozen_group->Event.connect (sigc::mem_fun (*this, &MidiTimeAxisView::frozen_view_event));
+
+	position_frozen_view ();
+	_frozen_group->raise_to_top ();
+}
+
+void
+MidiTimeAxisView::drop_frozen_view ()
+{
+	/* the group deletes what it contains */
+	delete _frozen_group;
+	_frozen_group = nullptr;
+	_frozen_waves.clear ();
+}
+
+void
+MidiTimeAxisView::position_frozen_view ()
+{
+	if (!_frozen_group) {
+		return;
+	}
+
+	std::shared_ptr<Playlist>   pl = midi_track ()->frozen_playlist ();
+	std::shared_ptr<RegionList> rl = pl ? pl->region_list () : std::shared_ptr<RegionList> ();
+	if (!rl || rl->empty ()) {
+		return;
+	}
+
+	const double h  = current_height ();
+	const double x0 = _editor.time_to_pixel (rl->front ()->position ());
+	const double x1 = _editor.time_to_pixel (rl->front ()->end_position ());
+
+	_frozen_bg->set (ArdourCanvas::Rect (0, 0, ArdourCanvas::COORD_MAX, h));
+	_frozen_frame->set (ArdourCanvas::Rect (x0, 0, x1, h - 1));
+	_frozen_text->set_position (ArdourCanvas::Duple (x0 + 4, 2));
+
+	const double wh = (h - 1) / _frozen_waves.size ();
+	for (size_t n = 0; n < _frozen_waves.size (); ++n) {
+		_frozen_waves[n]->set_samples_per_pixel (_editor.get_current_zoom ());
+		_frozen_waves[n]->set_position (ArdourCanvas::Duple (x0, n * wh));
+		_frozen_waves[n]->set_height (wh);
+	}
+}
+
+/** nothing can be edited here, but do not let the click through to the notes below */
+bool
+MidiTimeAxisView::frozen_view_event (GdkEvent* ev)
+{
+	switch (ev->type) {
+	case GDK_BUTTON_PRESS:
+		if (Keyboard::is_context_menu_event (&ev->button)) {
+			delete _frozen_menu;
+			_frozen_menu = new Gtk::Menu;
+			_frozen_menu->set_name ("ArdourContextMenu");
+			_frozen_menu->items ().push_back (Menu_Helpers::MenuElem (_("Unfreeze"), sigc::mem_fun (*this, &MidiTimeAxisView::unfreeze)));
+			_frozen_menu->popup (ev->button.button, ev->button.time);
+		} else if (ev->button.button == 1) {
+			_editor.get_selection ().set (this);
+		}
+		return true;
+	case GDK_2BUTTON_PRESS:
+	case GDK_3BUTTON_PRESS:
+	case GDK_BUTTON_RELEASE:
+		return true;
+	default:
+		return false;
+	}
 }
 
 void

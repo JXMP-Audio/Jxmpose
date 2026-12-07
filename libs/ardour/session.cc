@@ -6405,13 +6405,16 @@ struct MidiSourceLockMap
 	MidiSourceLockMap (std::shared_ptr<MidiSource> midi_source) : src (midi_source), lock (src->mutex()) {}
 };
 
+/** @param max_tail if not zero, go on after \p end until the sound has died away, but at most for that long.
+ *  The files are then longer than the returned region, which covers start .. end. */
 std::shared_ptr<Region>
 Session::write_one_track (Track& track, samplepos_t start, samplepos_t end,
                           bool /*overwrite*/, vector<std::shared_ptr<Source> >& srcs,
                           InterThreadInfo& itt,
                           std::shared_ptr<Processor> endpoint, bool include_endpoint,
                           bool for_export, bool for_freeze,
-                          std::string const& source_name, std::string const& region_name)
+                          std::string const& source_name, std::string const& region_name,
+                          samplecnt_t max_tail)
 {
 	std::shared_ptr<Region> result;
 	std::shared_ptr<Playlist> playlist;
@@ -6424,6 +6427,10 @@ Session::write_one_track (Track& track, samplepos_t start, samplepos_t end,
 	samplepos_t out_pos;
 	BufferSet buffers;
 	samplepos_t len = end - start;
+	samplecnt_t quiet = 0;
+	/* To freeze a track, let the plugins do exactly what they do during playback. Some, arpeggiators for example,
+	 * depend on the size of the blocks. */
+	const samplecnt_t chunk_size = max_tail > 0 ? min<samplecnt_t> (get_block_size (), bounce_chunk_size) : bounce_chunk_size;
 	bool need_block_size_reset = false;
 	ChanCount const max_proc = track.max_processor_streams ();
 	string base_name;
@@ -6482,7 +6489,9 @@ Session::write_one_track (Track& track, samplepos_t start, samplepos_t end,
 		}
 
 		try {
-			source = SourceFactory::createWritable (data_type, *this, path, sample_rate());
+			source = SourceFactory::createWritable (data_type, *this, path, sample_rate(), true, false,
+			                                        /* before the fader, the signal may be louder than 0dBFS */
+			                                        max_tail > 0);
 		}
 
 		catch (failed_constructor& err) {
@@ -6506,16 +6515,20 @@ Session::write_one_track (Track& track, samplepos_t start, samplepos_t end,
 	 */
 
 	need_block_size_reset = true;
-	track.set_block_size (bounce_chunk_size);
+	track.set_block_size (chunk_size);
+	if (max_tail > 0) {
+		/* no echoes of what was played before */
+		track.flush_processors ();
+	}
 	_engine.main_thread()->get_buffers ();
 
 	position = start;
-	to_do = len;
+	to_do = len + max_tail;
 	latency_skip = track.bounce_get_latency (endpoint, include_endpoint, for_export, for_freeze);
 
 	/* create a set of reasonably-sized buffers */
 	for (DataType::iterator t = DataType::begin(); t != DataType::end(); ++t) {
-		buffers.ensure_buffers(*t, max_proc.get(*t), bounce_chunk_size);
+		buffers.ensure_buffers(*t, max_proc.get(*t), chunk_size);
 	}
 	buffers.set_count (max_proc);
 
@@ -6545,7 +6558,10 @@ Session::write_one_track (Track& track, samplepos_t start, samplepos_t end,
 
 	while (to_do && !itt.cancel) {
 
-		this_chunk = min (to_do, bounce_chunk_size);
+		this_chunk = min (to_do, chunk_size);
+
+		/* processors may have reduced it in the previous round */
+		buffers.set_count (max_proc);
 
 		if (track.export_stuff (buffers, start, this_chunk, endpoint, include_endpoint, for_export, for_freeze, tracker)) {
 			goto out;
@@ -6553,10 +6569,10 @@ Session::write_one_track (Track& track, samplepos_t start, samplepos_t end,
 
 		start += this_chunk;
 		to_do -= this_chunk;
-		itt.progress = (float) (1.0 - ((double) to_do / len));
+		itt.progress = (float) min (1.0, (double) (len + max_tail - to_do) / len);
 
-		if (latency_skip >= bounce_chunk_size) {
-			latency_skip -= bounce_chunk_size;
+		if (latency_skip >= chunk_size) {
+			latency_skip -= chunk_size;
 			continue;
 		}
 
@@ -6594,6 +6610,18 @@ Session::write_one_track (Track& track, samplepos_t start, samplepos_t end,
 				}
 
 		}
+		if (max_tail > 0 && out_pos + current_chunk - position >= len) {
+			/* wait for 2 seconds of silence, there may be echoes */
+			float peak = 0;
+			for (n = 0; n < srcs.size (); ++n) {
+				peak = compute_peak (buffers.get_audio(n).data(latency_skip), current_chunk, peak);
+			}
+			quiet = peak < 1e-5f ? quiet + current_chunk : 0;
+			if (quiet >= 2 * sample_rate ()) {
+				break;
+			}
+		}
+
 		out_pos += current_chunk;
 		latency_skip = 0;
 	}
@@ -6621,10 +6649,10 @@ Session::write_one_track (Track& track, samplepos_t start, samplepos_t end,
 	midi_source_locks.clear ();
 
 	/* post-roll, pick up delayed processor output */
-	latency_skip = track.bounce_get_latency (endpoint, include_endpoint, for_export, for_freeze);
+	latency_skip = max_tail > 0 ? 0 : track.bounce_get_latency (endpoint, include_endpoint, for_export, for_freeze);
 
 	while (latency_skip && !itt.cancel) {
-		this_chunk = min (latency_skip, bounce_chunk_size);
+		this_chunk = min (latency_skip, chunk_size);
 		latency_skip -= this_chunk;
 
 		buffers.silence (this_chunk, 0);

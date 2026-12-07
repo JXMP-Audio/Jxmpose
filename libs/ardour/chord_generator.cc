@@ -78,12 +78,14 @@ void
 ChordGenerator::set_channel (uint8_t c)
 {
 	_channel = std::min<uint8_t> (c, 15);
+	Changed (); /* EMIT SIGNAL */
 }
 
 void
 ChordGenerator::set_velocity (uint8_t v)
 {
 	_velocity = std::max<uint8_t> (1, std::min<uint8_t> (v, 127));
+	Changed (); /* EMIT SIGNAL */
 }
 
 XMLNode&
@@ -321,6 +323,28 @@ ChordGenerator::rebuild ()
 		tl->push_back (f.second);
 	}
 	_timeline.update (tl);
+
+	Changed (); /* EMIT SIGNAL */
+}
+
+uint64_t
+ChordGenerator::fingerprint () const
+{
+	std::shared_ptr<Timeline const> tl = _timeline.reader ();
+
+	uint64_t h   = 14695981039346656037ull; /* FNV-1a */
+	auto     add = [&h] (uint64_t v) { h = (h ^ v) * 1099511628211ull; };
+
+	add (_channel.load ());
+	add (_velocity.load ());
+	for (auto const& s : *tl) {
+		add (s.start);
+		add (s.end);
+		for (uint8_t i = 0; i < s.n; ++i) {
+			add (s.pitch[i]);
+		}
+	}
+	return h;
 }
 
 /* ---- process thread ---- */

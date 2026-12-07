@@ -92,6 +92,7 @@ namespace ArdourWidgets { namespace ArdourIcon {
 		AttachmentBottom,
 		Drum,
 		CuesNTriggers,
+		Snowflake,
 		NoIcon //< Last
 	};
 

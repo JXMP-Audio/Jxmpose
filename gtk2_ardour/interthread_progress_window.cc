@@ -75,7 +75,9 @@ InterthreadProgressWindow::cancel_clicked ()
 bool
 InterthreadProgressWindow::update ()
 {
-	_bar.set_fraction (_interthread_info->progress);
+	const float p = std::max (0.f, std::min (1.f, (float) _interthread_info->progress));
+	_bar.set_fraction (p);
+	_bar.set_text (string_compose ("%1 %%", (int) floorf (100.f * p)));
 	return !(_interthread_info->done || _interthread_info->cancel);
 }
 

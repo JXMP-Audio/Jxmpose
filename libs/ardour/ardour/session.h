@@ -1047,7 +1047,8 @@ public:
 	                                         bool overwrite, std::vector<std::shared_ptr<Source> >&, InterThreadInfo& wot,
 	                                         std::shared_ptr<Processor> endpoint,
 	                                         bool include_endpoint, bool for_export, bool for_freeze,
-	                                         std::string const& source_name = "", std::string const& region_name = "");
+	                                         std::string const& source_name = "", std::string const& region_name = "",
+	                                         samplecnt_t max_tail = 0);
 	int freeze_all (InterThreadInfo&);
 
 	/* session-wide solo/mute/rec-enable */

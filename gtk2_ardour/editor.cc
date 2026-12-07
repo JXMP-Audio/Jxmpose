@@ -1697,6 +1697,15 @@ Editor::popup_track_context_menu (int button, int32_t time, ItemType item_type, 
 
 	}
 
+	if (item_type != SelectionItem && clicked_routeview && clicked_routeview->is_midi_track ()) {
+		MidiTimeAxisView* mtv = dynamic_cast<MidiTimeAxisView*> (clicked_routeview);
+		if (mtv && mtv->midi_track ()->can_freeze ()) {
+			/* a frozen track has its own menu */
+			menu->items ().push_back (Menu_Helpers::SeparatorElem ());
+			menu->items ().push_back (Menu_Helpers::MenuElem (_("Freeze"), sigc::mem_fun (*mtv, &MidiTimeAxisView::toggle_freeze)));
+		}
+	}
+
 	/* When the region menu is opened, we setup the actions so that they look right
 	   in the menu.
 	*/

@@ -1759,6 +1759,29 @@ icon_lock (cairo_t* cr, const int width, const int height, const uint32_t fg_col
 }
 
 static void
+icon_snowflake (cairo_t* cr, const int width, const int height, const uint32_t fg_color)
+{
+	const double r = std::min (width, height) * .31;
+
+	cairo_save (cr);
+	cairo_translate (cr, width * .5, height * .5);
+	for (int i = 0; i < 6; ++i) {
+		cairo_move_to (cr, 0, 0);
+		cairo_line_to (cr, 0, -r);
+		cairo_move_to (cr, -.32 * r, -.95 * r);
+		cairo_line_to (cr, 0, -.6 * r);
+		cairo_line_to (cr, .32 * r, -.95 * r);
+		cairo_rotate (cr, M_PI / 3.);
+	}
+	cairo_restore (cr);
+
+	Gtkmm2ext::set_source_rgba (cr, fg_color);
+	cairo_set_line_cap (cr, CAIRO_LINE_CAP_ROUND);
+	cairo_set_line_width (cr, std::max (1., r * .16));
+	cairo_stroke (cr);
+}
+
+static void
 icon_mixer (cairo_t* cr, const int width, const int height, const uint32_t fg_color)
 {
 	const double x  = width * .5;
@@ -2289,6 +2312,9 @@ ArdourWidgets::ArdourIcon::render (cairo_t*                                   cr
 			break;
 		case Lock:
 			icon_lock (cr, width, height, fg_color);
+			break;
+		case Snowflake:
+			icon_snowflake (cr, width, height, fg_color);
 			break;
 		case Mixer:
 			icon_mixer (cr, width, height, fg_color);

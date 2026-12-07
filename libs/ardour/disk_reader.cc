@@ -320,7 +320,7 @@ DiskReader::run (BufferSet& bufs, samplepos_t start_sample, samplepos_t end_samp
 	ChannelList::const_iterator        chan;
 	sampleoffset_t                     disk_samples_to_consume;
 	MonitorState                       ms             = _track.monitoring_state ();
-	const bool                         midi_only      = (c->empty () || !_playlists[DataType::AUDIO]);
+	const bool                         midi_only      = (c->empty () || !_playlists[DataType::AUDIO] || bufs.count ().n_audio () == 0);
 	bool                               no_disk_output = _no_disk_output.load () != 0;
 
 	if (!check_active ()) {
@@ -842,6 +842,8 @@ DiskReader::overwrite_existing_midi ()
 		minsert.update ();
 		cerr << "Reading " << name () << " took " << minsert.elapsed () << " microseconds, final size = " << midi_playlist ()->rendered ()->size () << endl;
 #endif
+
+		MidiRendered (); /* EMIT SIGNAL */
 	}
 
 	return true;

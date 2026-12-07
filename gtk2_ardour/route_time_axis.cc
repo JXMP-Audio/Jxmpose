@@ -204,11 +204,11 @@ RouteTimeAxisView::set_route (std::shared_ptr<Route> rt)
 	automation_button.signal_button_press_event().connect (sigc::mem_fun(*this, &RouteTimeAxisView::automation_click), false);
 
 	/* header columns: [number] [name] [rec] [mute] [solo] (Ardour),
-	 * or (colour column) [M] [S] [R] [W] [name] [rec] in a single row (studio look);
+	 * or (colour column) [M] [S] [R] [W] [name] [freeze] [rec] in a single row (studio look);
 	 * the studio second row [A] [P] [gain] [G] only shows on taller tracks.
 	 */
 	const bool studio = studio_track_header ();
-	const int  c_rec  = ARDOUR::Profile->get_mixbus () ? 0 : (studio ? 5 : 2);
+	const int  c_rec  = ARDOUR::Profile->get_mixbus () ? 0 : (studio ? 6 : 2);
 	const int  c_mute = ARDOUR::Profile->get_mixbus () ? 1 : (studio ? 0 : 3);
 	const int  c_solo = ARDOUR::Profile->get_mixbus () ? 2 : (studio ? 1 : 4);
 
@@ -292,8 +292,8 @@ RouteTimeAxisView::set_route (std::shared_ptr<Route> rt)
 
 	if (studio) {
 		/* second row: [A] [P] [gain ............] [G] */
-		controls_table.attach (route_group_button, 5, 6, 2, 3, Gtk::SHRINK, Gtk::SHRINK, 0, 0);
-		controls_table.attach (gm.get_gain_slider(), 2, 5, 2, 3, Gtk::FILL|Gtk::EXPAND, Gtk::FILL|Gtk::EXPAND, 1, 0);
+		controls_table.attach (route_group_button, 6, 7, 2, 3, Gtk::SHRINK, Gtk::SHRINK, 0, 0);
+		controls_table.attach (gm.get_gain_slider(), 2, 6, 2, 3, Gtk::FILL|Gtk::EXPAND, Gtk::FILL|Gtk::EXPAND, 1, 0);
 	} else if (ARDOUR::Profile->get_mixbus()) {
 		controls_table.attach (route_group_button, 2, 3, 2, 3, Gtk::SHRINK, Gtk::SHRINK, 0, 0);
 		controls_table.attach (gm.get_gain_slider(), 3, 5, 2, 3, Gtk::FILL|Gtk::EXPAND, Gtk::FILL|Gtk::EXPAND, 1, 0);

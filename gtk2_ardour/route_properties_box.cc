@@ -225,7 +225,7 @@ RoutePropertiesBox::set_route (std::shared_ptr<Route> r, bool force_update)
 	_route->PropertyChanged.connect (_route_connections, invalidator (*this), std::bind (&RoutePropertiesBox::property_changed, this, _1), gui_context ());
 	_route->DropReferences.connect (_route_connections, invalidator (*this), std::bind (&RoutePropertiesBox::drop_route, this), gui_context());
 
-	std::shared_ptr<AudioTrack> at = std::dynamic_pointer_cast<AudioTrack>(_route);
+	std::shared_ptr<Track> at = std::dynamic_pointer_cast<Track>(_route);
 	if (at) {
 		at->FreezeChange.connect (_route_connections, invalidator (*this), std::bind (&RoutePropertiesBox::map_frozen, this), gui_context());
 	}
@@ -238,7 +238,7 @@ void
 RoutePropertiesBox::map_frozen ()
 {
 	ENSURE_GUI_THREAD (*this, &RoutePropertiesBox::map_frozen)
-		std::shared_ptr<AudioTrack> at = std::dynamic_pointer_cast<AudioTrack>(_route);
+		std::shared_ptr<Track> at = std::dynamic_pointer_cast<Track>(_route);
 	if (at && _insert_box) {
 		switch (at->freeze_state()) {
 			case AudioTrack::Frozen:
