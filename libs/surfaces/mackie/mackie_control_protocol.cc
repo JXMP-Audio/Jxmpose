@@ -241,6 +241,35 @@ MackieControlProtocol::stripable_is_locked_to_strip (std::shared_ptr<Stripable> 
 	return false;
 }
 
+struct mcpStripableSorter
+{
+	bool operator () (const std::shared_ptr<Stripable> & a, const std::shared_ptr<Stripable> & b) const
+	{
+		if (!(a->presentation_info().special() || b->presentation_info().special() ||
+		      a->is_foldbackbus() || b->is_foldbackbus())) {
+			return a->presentation_info().order() < b->presentation_info().order();
+		}
+
+		int cmp_a = 0;
+		int cmp_b = 0;
+
+		if (a->is_foldbackbus ())     { cmp_a = 1; }
+		if (b->is_foldbackbus ())     { cmp_b = 1; }
+		if (a->is_master ())          { cmp_a = 2; }
+		if (b->is_master ())          { cmp_b = 2; }
+		if (a->is_monitor ())         { cmp_a = 3; }
+		if (b->is_monitor ())         { cmp_b = 3; }
+		if (a->is_surround_master ()) { cmp_a = 4; }
+		if (b->is_surround_master ()) { cmp_b = 4; }
+
+		if (cmp_a == cmp_b) {
+			return a->presentation_info().order() < b->presentation_info().order();
+		} else {
+			return cmp_a < cmp_b;
+		}
+	}
+};
+
 MackieControlProtocol::Sorted
 MackieControlProtocol::get_sorted_stripables()
 {
@@ -328,7 +357,7 @@ MackieControlProtocol::get_sorted_stripables()
 		}
 	}
 
-	sort (sorted.begin(), sorted.end(), Stripable::Sorter (true));
+	sort (sorted.begin(), sorted.end(), mcpStripableSorter());
 	return sorted;
 }
 
@@ -2407,16 +2436,28 @@ MackieControlProtocol::stripable_selection_changed ()
 		std::shared_ptr<Stripable> ss = ControlProtocol::first_selected_stripable ();
 		if (ss) {
 			if (!is_mapped (ss)) {
-#ifdef MIXBUS
-				switch_banks (ss->presentation_info().order(), false);
-#else
-				/* In Ardour, sane order values start at 1, due
-				   to master etc. not really being ordered in
-				   any particular way (so zero is a kind of
-				   sentinel value).
-				*/
-				switch_banks (ss->presentation_info().order() - 1, false);
-#endif
+
+				Sorted sorted = get_sorted_stripables();
+				int32_t n = 0;
+				bool found = false;
+
+				/* find the ordinal for the first selected
+				 * stripable among the currently visible
+				 * stripables. Note: it may not be visible due
+				 * to a subview modes.
+				 */
+
+				for (auto const & s : sorted) {
+					if (s == ss) {
+						found = true;
+						break;
+					}
+					++n;
+				}
+
+				if (found) {
+					switch_banks (n, false);
+				}
 			}
 		}
 	}
