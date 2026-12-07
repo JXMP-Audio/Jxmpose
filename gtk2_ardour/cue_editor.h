@@ -164,6 +164,7 @@ class CueEditor : public EditingContext, public PBD::HistoryOwner
 	ArdourWidgets::EventBoxExt _contents;
 	Gtk::HBox                  _hpacker;
 	Gtk::VBox                  _toolbox;
+	Gtk::HBox*                 _toolbar;
 	Gtk::HBox                   button_bar;
 	Gtk::HScrollbar*           _canvas_hscrollbar;
 
@@ -196,6 +197,7 @@ class CueEditor : public EditingContext, public PBD::HistoryOwner
 
 	virtual void pack_inner (Gtk::Box&) = 0;
 	virtual void pack_outer (Gtk::Box&) = 0;
+	virtual void pack_right (Gtk::Box&);
 	virtual Gtk::Box* pack_mouse_mode_box ();
 	void build_zoom_focus_menu ();
 

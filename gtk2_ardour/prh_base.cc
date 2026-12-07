@@ -173,7 +173,7 @@ PianoRollHeaderBase::render (ArdourCanvas::Rect const & self, ArdourCanvas::Rect
 	double y2 = min (self.y1, (ArdourCanvas::Coord) _midi_context.contents_height());
 	double context_note_height = _midi_context.note_height();
 	double ui_scale = UIConfiguration::instance().get_ui_scale();
-	double font_size = min(15.0 * ui_scale, max(10.0 * ui_scale, (int)context_note_height * 0.7));
+	double font_size = min((_midi_context.note_mode () == ARDOUR::Percussive ? 13.0 : 15.0) * ui_scale, max(10.0 * ui_scale, (int)context_note_height * 0.7));
 
 	//Reduce the frequency of Pango layout resizing
 	//if (int(_old_context_note_height) != int(context_note_height)) {
@@ -258,7 +258,7 @@ PianoRollHeaderBase::render (ArdourCanvas::Rect const & self, ArdourCanvas::Rect
 				cr->fill ();
 			}
 			/* row separator */
-			set_source_rgba (cr, black);
+			set_source_rgba (cr, Gtkmm2ext::change_alpha (textc, .12));
 			cr->move_to (0, y + h - .5);
 			cr->line_to (_scroomer_size + kbd_width * ui_scale, y + h - .5);
 			cr->stroke ();
@@ -269,7 +269,8 @@ PianoRollHeaderBase::render (ArdourCanvas::Rect const & self, ArdourCanvas::Rect
 			int size_x, size_y;
 			_layout->set_text (drum_name (note, nn.name, nn.from_midnam));
 			pango_layout_get_pixel_size (_layout->gobj (), &size_x, &size_y);
-			set_source_rgba (cr, textc);
+			/* sounds without a hit stay in the background */
+			set_source_rgba (cr, _midi_context.note_used (note) ? textc : Gtkmm2ext::change_alpha (textc, .45));
 			cr->move_to (4.f, y + h / 2 - size_y / 2);
 			_layout->show_in_cairo_context (cr);
 		}

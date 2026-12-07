@@ -38,6 +38,8 @@ namespace Gtk {
 }
 
 namespace ArdourCanvas {
+	class LineSet;
+	class RectSet;
 	class Box;
 	class Button;
 	class Canvas;
@@ -149,7 +151,12 @@ class Pianoroll : public CueEditor, public SlipDraggable
 	void note_mode_clicked();
 	/** drum view: one row per drum sound (see MidiViewBackground::set_rows) */
 	void update_drum_rows ();
+	/** which drums have a hit (the others are greyed out) */
+	void update_used_notes ();
 	void set_show_all_drums (bool yn) { _show_all_drums = yn; update_drum_rows (); }
+	/** the toolbar; the MIDI editor puts it next to its Key | Drum | Score switch */
+	Gtk::Box& toolbar () { return *_toolbar; }
+
 	/** the editor window offers its own Key/Drum switch */
 	void hide_note_mode_button () { note_mode_button.set_no_show_all (); note_mode_button.hide (); }
 	ARDOUR::NoteMode note_mode() const;
@@ -284,6 +291,18 @@ class Pianoroll : public CueEditor, public SlipDraggable
 
 	void build_canvas ();
 	void canvas_allocate (Gtk::Allocation);
+
+	/* zoom sliders right of the canvas: row height and time */
+	Gtk::Adjustment _vzoom_adjustment;
+	Gtk::Adjustment _hzoom_adjustment;
+	bool            _ignore_zoom_sliders;
+
+	Gtk::Widget& build_zoom_sliders ();
+	samplecnt_t  coarsest_zoom () const;
+	samplecnt_t  hzoom_slider_to_spp () const;
+	void         vzoom_slider_moved ();
+	void         hzoom_slider_moved ();
+	void         update_zoom_sliders ();
 	void build_lower_toolbar ();
 	void build_cc_menu (ArdourWidgets::MetaButton*);
 
@@ -348,6 +367,18 @@ class Pianoroll : public CueEditor, public SlipDraggable
 
 	void pack_inner (Gtk::Box&);
 	void pack_outer (Gtk::Box&);
+	void pack_right (Gtk::Box&);
+
+	/* settings that are not needed all the time */
+	ArdourWidgets::ArdourButton more_button;
+	Gtk::Menu                   more_menu;
+	void popup_more_menu ();
+
+	/* grid: bars, beats and (zoomed in) their divisions; in the drum view
+	 * every other beat is shaded instead */
+	ArdourCanvas::LineSet* _time_lines;
+	ArdourCanvas::RectSet* _beat_shades;
+	void update_grid ();
 
 	void begin_write ();
 	void end_write ();

@@ -120,9 +120,9 @@ render_note_glyph (cairo_t* cr, int w, int h, uint32_t color, void* data)
 MidiEditorPanel::MidiEditorPanel (std::string const& name, bool with_transport, bool expandable)
 	: _pianoroll (new Pianoroll (name, with_transport, expandable))
 	, _mode (KeyEditor)
-	, key_button (_("Key Editor"))
-	, drum_button (_("Drum Editor"))
-	, score_button (_("Score Editor"))
+	, key_button (_("Key"))
+	, drum_button (_("Drum"))
+	, score_button (_("Score"))
 	, all_drums_button (_("All Drums"))
 	, drum_notation_button (_("Drum Notation"))
 	, input_button (_("Note Input"))
@@ -166,6 +166,14 @@ MidiEditorPanel::MidiEditorPanel (std::string const& name, bool with_transport, 
 		_pianoroll->set_show_all_drums (yn);
 	});
 	mode_bar.pack_end (all_drums_button, false, false);
+
+	/* the piano roll's toolbar goes into the same row */
+	Gtk::Widget& tb (_pianoroll->toolbar ());
+	tb.reference ();
+	tb.get_parent ()->remove (tb);
+	_pianoroll->toolbar ().set_border_width (0); /* the row is as high as in the score view */
+	mode_bar.pack_start (tb, true, true, 6);
+	tb.unreference ();
 
 	/* score: pitched grand staff or drum notation */
 	drum_notation_button.set_name ("tab button");
@@ -392,6 +400,7 @@ MidiEditorPanel::set_editor_mode (EditorMode m)
 
 	if (m == ScoreEditor) {
 		hpacker.hide ();
+		_pianoroll->toolbar ().hide ();
 		score_view.set_region (_region);
 		score_scroller.show_all ();
 		score_placeholder.show ();
@@ -400,6 +409,7 @@ MidiEditorPanel::set_editor_mode (EditorMode m)
 
 	score_placeholder.hide ();
 	hpacker.show ();
+	_pianoroll->toolbar ().show ();
 
 	/* the drum editor shows notes as hits (percussive note mode) */
 	ARDOUR::NoteMode const want = (m == DrumEditor) ? ARDOUR::Percussive : ARDOUR::Sustained;

@@ -113,6 +113,7 @@ class MidiViewBackground : public virtual ViewBackground
 	 * contiguous keyboard range. */
 	void set_rows (std::vector<uint8_t> const& rows);
 	bool has_rows () const { return !_rows.empty (); }
+	virtual bool note_used (uint8_t) const { return true; }
 	std::vector<uint8_t> const& rows () const { return _rows; }
 
 	uint8_t contents_note_range() const {
@@ -125,6 +126,11 @@ class MidiViewBackground : public virtual ViewBackground
 	bool maybe_apply_note_range (uint8_t lowest, uint8_t highest, bool to_children);
 
 	bool scroll (GdkEventScroll* ev);
+
+	/** Height of the note rows as a 0 (all notes) .. 1 (tallest rows) position, for a zoom slider */
+	double vertical_zoom () const;
+	/** Set the height of the note rows (see vertical_zoom ()), keeping the middle of the view in place */
+	void set_vertical_zoom (double);
 
 	/** @return y position, or -1 if hidden */
 	virtual int y_position () const { return 0; }
@@ -172,6 +178,12 @@ class MidiViewBackground : public virtual ViewBackground
 
 	int  visible_rows () const;
 	void clamp_row_offset ();
+
+	int _zoom_centre;  ///< lowest + highest note that set_vertical_zoom () keeps centred
+	int _zoom_lowest;  ///< range made by the last set_vertical_zoom (), -1: none
+	int _zoom_highest;
+
+	int smallest_note_range () const;
 	void rows_changed ();
 	ARDOUR::ColorMode         _color_mode;
 	VisibleNoteRange          _visibility_note_range;
@@ -185,6 +197,8 @@ class MidiViewBackground : public virtual ViewBackground
 	void update_contents_height ();
 	virtual void apply_note_range_to_children () = 0;
 	virtual bool updates_suspended() const { return false; }
+	/** @return true for neutral grey rows, where only the notes have a colour */
+	virtual bool neutral_rows () const { return false; }
 
 	void sync_data_and_visual_range ();
 	void property_change (PBD::PropertyChange const &);

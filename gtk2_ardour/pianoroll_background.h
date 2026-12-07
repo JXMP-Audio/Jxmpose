@@ -23,6 +23,7 @@
 #pragma once
 
 #include <cstdint>
+#include <set>
 
 #include <ytkmm/adjustment.h>
 
@@ -51,12 +52,18 @@ class PianorollMidiBackground : public MidiViewBackground
 
 	void set_size (int w, int h);
 
+	/** notes that the shown regions use (the drum view greys out the other rows) */
+	void set_used_notes (std::set<uint8_t> const& n) { _used_notes = n; }
+	bool note_used (uint8_t n) const { return _used_notes.find (n) != _used_notes.end (); }
+
 	ARDOUR::InstrumentInfo* instrument_info() const;
 
   protected:
+	bool neutral_rows () const { return true; }
 	Pianoroll& pianoroll;
 	int _width;
 	int _height;
+	std::set<uint8_t> _used_notes;
 
 	void apply_note_range_to_children();
 };

@@ -2306,6 +2306,13 @@ MidiView::region_update_sustained (Note *ev, double& x0, double& x1, double& y0,
 }
 
 
+double
+MidiView::hit_size () const
+{
+	/* fills a low row; in a high one it stays a small mark */
+	return std::max (1., std::min (floor (note_height()) - 2., rint (13. * UIConfiguration::instance().get_ui_scale())));
+}
+
 void
 MidiView::update_hit (Hit* ev)
 {
@@ -2323,8 +2330,8 @@ MidiView::update_hit (Hit* ev)
 		x = _editing_context.sample_to_pixel (timepos_t (note->time()).samples());
 	}
 
-	double diamond_size = std::max(1., floor(note_height()) - 2.);
-	double y = .5 + note_to_y (note->note()) + diamond_size * .5;
+	double diamond_size = hit_size ();
+	double y = .5 + note_to_y (note->note()) + std::max (1., floor (note_height()) - 2.) * .5; /* middle of the row */
 
 	if (!_midi_context.note_visible (note->note())) {
 		ev->hide();
@@ -2374,7 +2381,7 @@ MidiView::add_note (const std::shared_ptr<NoteType> note, bool visible)
 
 	} else if (_midi_context.note_mode() == Percussive) {
 
-		const double diamond_size = std::max(1., floor(note_height()) - 2.);
+		const double diamond_size = hit_size ();
 
 		Hit* ev_diamond = new Hit (*this, _note_group, diamond_size, note); // XXX may leak
 

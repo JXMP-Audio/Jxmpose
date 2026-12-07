@@ -63,6 +63,10 @@ Hit::set_outline_color (uint32_t color)
 void
 Hit::set_fill_color (uint32_t color)
 {
+	if (_note) {
+		/* the harder the hit, the more solid */
+		color = Gtkmm2ext::change_alpha (color, .35 + .65 * (_note->velocity () / 127.));
+	}
 	_polygon->set_fill_color (color);
 }
 

@@ -586,6 +586,7 @@ class MidiView : public virtual sigc::trackable, public LineMerger
 	void update_note (NoteBase*);
 	virtual void update_sustained (Note *);
 	virtual void update_hit (Hit *);
+	double hit_size () const;
 
 	void create_ghost_note (double, double, uint32_t state);
 	void update_ghost_note (double, double, uint32_t state);

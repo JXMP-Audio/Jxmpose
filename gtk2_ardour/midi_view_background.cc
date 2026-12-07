@@ -22,7 +22,11 @@
  * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
  */
 
+#include <cmath>
+
 #include "ytkmm/menu.h"
+
+#include "gtkmm2ext/rgb_macros.h"
 
 #include "canvas/debug.h"
 #include "canvas/rect_set.h"
@@ -39,6 +43,10 @@
 
 using namespace std;
 using Gtkmm2ext::Keyboard;
+
+/* drum map rows (unscaled px) */
+static const double min_row_height = 10.;
+static const double max_row_height = 40.;
 
 MidiViewBackground::MidiViewBackground (ArdourCanvas::Item* parent, EditingContext& ec)
 	: note_range_adjustment (0.0f, 0.0f, 0.0f)
@@ -58,6 +66,9 @@ MidiViewBackground::MidiViewBackground (ArdourCanvas::Item* parent, EditingConte
 {
 	_row_offset = 0;
 	_row_height = 20.;
+	_zoom_centre = 0;
+	_zoom_lowest = -1;
+	_zoom_highest = -1;
 	for (int n = 0; n < 128; ++n) {
 		_row_of[n] = -1;
 	}
@@ -226,6 +237,10 @@ void
 MidiViewBackground::get_note_positions (std::vector<int>& numbers, std::vector<double>& pos, std::vector<double>& heights) const
 {
 	for (auto const & r : _note_lines->rects()) {
+		if (r.index < 0) {
+			/* line between two rows */
+			continue;
+		}
 		numbers.push_back (r.index);
 		pos.push_back (r.y0);
 		heights.push_back (r.height());
@@ -245,6 +260,14 @@ MidiViewBackground::setup_note_lines()
 	Gtkmm2ext::Color offkey = UIConfiguration::instance().color_mod ("piano roll offkey", "piano roll offkey");
 	Gtkmm2ext::Color divider = UIConfiguration::instance().color ("piano roll black outline");
 	Gtkmm2ext::Color color;
+
+	Gtkmm2ext::Color const key_white = UIConfiguration::instance().color ("piano roll white");
+
+	if (neutral_rows ()) {
+		white  = UINT_RGBA_CHANGE_A (key_white, 0x16);
+		black  = 0x00000020;
+		offkey = 0x00000060;
+	}
 
 	ArdourCanvas::RectSet::ResetRAII lr (*_note_lines);
 
@@ -268,7 +291,13 @@ MidiViewBackground::setup_note_lines()
 				break;
 			}
 			double rh = std::min (h, contents_height () - y);
-			_note_lines->add_rect (_rows[r], ArdourCanvas::Rect (0., y, ArdourCanvas::COORD_MAX, y + rh), (r % 2) ? black : white);
+			if (neutral_rows ()) {
+				/* even rows with a thin line between them */
+				_note_lines->add_rect (_rows[r], ArdourCanvas::Rect (0., y, ArdourCanvas::COORD_MAX, y + rh), UINT_RGBA_CHANGE_A (key_white, 0x0c));
+				_note_lines->add_rect (-1, ArdourCanvas::Rect (0., y + rh - 1., ArdourCanvas::COORD_MAX, y + rh), UINT_RGBA_CHANGE_A (key_white, 0x28));
+			} else {
+				_note_lines->add_rect (_rows[r], ArdourCanvas::Rect (0., y, ArdourCanvas::COORD_MAX, y + rh), (r % 2) ? black : white);
+			}
 		}
 		return;
 	}
@@ -329,6 +358,21 @@ MidiViewBackground::setup_note_lines()
 
 		_note_lines->add_rect (i, ArdourCanvas::Rect (0., y, ArdourCanvas::COORD_MAX, y + h), color);
 
+	}
+
+	/* A line where two white keys touch (E/F, B/C); the other rows differ in
+	 * shade. After the rows, which would cover it; not for rows so low that
+	 * the lines would fill them.
+	 */
+	if (neutral_rows () && note_height () >= 5.) {
+		for (int i = highest_note() - 1; i >= lowest_note(); i--) {
+			if (i % 12 != 4 && i % 12 != 11) {
+				continue;
+			}
+			y = note_to_y (i);
+			if (y >= contents_height()) break;
+			_note_lines->add_rect (-1, ArdourCanvas::Rect (0., y, ArdourCanvas::COORD_MAX, y + 1.), UINT_RGBA_CHANGE_A (key_white, 0x50));
+		}
 	}
 }
 
@@ -461,14 +505,14 @@ MidiViewBackground::scroll(GdkEventScroll* ev)
 		switch (ev->direction) {
 		case GDK_SCROLL_UP:
 			if (zoom || zoom_expand) {
-				_row_height = std::min (40., _row_height + 2.);
+				_row_height = std::min (max_row_height, _row_height + 2.);
 			} else {
 				--_row_offset;
 			}
 			break;
 		case GDK_SCROLL_DOWN:
 			if (zoom || zoom_expand) {
-				_row_height = std::max (10., _row_height - 2.);
+				_row_height = std::max (min_row_height, _row_height - 2.);
 			} else {
 				++_row_offset;
 			}
@@ -514,6 +558,64 @@ MidiViewBackground::scroll(GdkEventScroll* ev)
 
 	return true;
 
+}
+
+int
+MidiViewBackground::smallest_note_range () const
+{
+	/* one octave, or what apply_note_range () allows with the maximum note height */
+	int const max_note_height = std::max (1, (int) (UIConfiguration::instance().get_max_note_height() * UIConfiguration::instance().get_ui_scale()));
+	return std::min (128, std::max (12, contents_height() / (max_note_height + 1) + 2));
+}
+
+double
+MidiViewBackground::vertical_zoom () const
+{
+	if (!_rows.empty ()) {
+		return (_row_height - min_row_height) / (max_row_height - min_row_height);
+	}
+
+	int const smallest = smallest_note_range ();
+	if (smallest >= 128) {
+		return 0.;
+	}
+	/* logarithmic: every step changes the row height by the same ratio */
+	return std::max (0., std::min (1., log (128. / contents_note_range ()) / log (128. / smallest)));
+}
+
+void
+MidiViewBackground::set_vertical_zoom (double z)
+{
+	z = std::max (0., std::min (1., z));
+
+	if (!_rows.empty ()) {
+		double const rh = rint (min_row_height + z * (max_row_height - min_row_height));
+		if (rh != _row_height) {
+			_row_height = rh;
+			rows_changed ();
+		}
+		return;
+	}
+
+	int const range = (int) rint (128. * pow (smallest_note_range () / 128., z));
+
+	if (range == contents_note_range ()) {
+		return;
+	}
+
+	/* keep the centre of the first step while the slider moves: working it
+	 * out again from the rounded range would make the view drift
+	 */
+	if (_lowest_note != _zoom_lowest || _highest_note != _zoom_highest) {
+		_zoom_centre = _lowest_note + _highest_note;
+	}
+
+	int const lowest = std::max (0, std::min (128 - range, (_zoom_centre - range + 1) / 2));
+
+	apply_note_range (lowest, lowest + range - 1, true);
+
+	_zoom_lowest  = _lowest_note;
+	_zoom_highest = _highest_note;
 }
 
 void

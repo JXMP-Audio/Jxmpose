@@ -9,6 +9,14 @@ you switch between three views of the same notes:
 Notes are bars on a keyboard grid: higher = higher pitch, longer = longer
 note. Draw notes with `D`, select and move them with `G`/`E`.
 
+The two sliders on the right set the **height** of the rows (↕, also
+`Alt`+mouse wheel) and the **length**, the zoom in time (↔, also `Ctrl`+mouse
+wheel). The button below them shows the whole region.
+
+Settings you need less often are in the **⋯** menu at the top right: MIDI
+channel, length and velocity of new notes, which region(s) to edit, note
+colours, zoom focus and *Follow Playhead*. **A** shows automation lanes.
+
 | Do this | How |
 |---|---|
 | Transpose the selected notes | `↑` / `↓` (semitone), `Alt+↑` / `Alt+↓` (octave) |
@@ -26,8 +34,9 @@ note. Draw notes with `D`, select and move them with `G`/`E`.
 
 One row per drum sound, named after the General MIDI drum map (Kick,
 Snare, Hi-Hat …). It shows the sounds the region uses, or the whole drum map
-with *All Drums*. `Alt`+mouse wheel changes the row height. Hits are
-diamonds; draw them with the Draw tool (`D`).
+with *All Drums*; sounds without a hit are greyed out. Hits are diamonds, the
+harder the more solid; draw them with the Draw tool (`D`). Every other beat is
+shaded.
 
 ![The Drum view](images/drum-editor.png)
 

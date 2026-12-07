@@ -18,9 +18,12 @@
 
 #include <set>
 
+#include "ytkmm/drawingarea.h"
+#include "ytkmm/label.h"
 #include "ytkmm/scrollbar.h"
 
 #include "pbd/stateful_diff_command.h"
+#include "pbd/string_convert.h"
 #include "pbd/unwind.h"
 
 #include "ardour/instrument_info.h"
@@ -36,11 +39,16 @@
 #include "canvas/canvas.h"
 #include "canvas/container.h"
 #include "canvas/debug.h"
+#include "canvas/line_set.h"
+#include "canvas/rect_set.h"
 #include "canvas/scroll_group.h"
 #include "canvas/rectangle.h"
 #include "canvas/widget.h"
 
 #include "gtkmm2ext/actions.h"
+#include "gtkmm2ext/colors.h"
+#include "gtkmm2ext/rgb_macros.h"
+#include "gtkmm2ext/utils.h"
 
 #include "widgets/ardour_button.h"
 #include "widgets/ardour_dropdown.h"
@@ -98,10 +106,16 @@ Pianoroll::Pianoroll (std::string const & name, bool with_transport, bool expand
 	, no_toggle (false)
 	, bg (nullptr)
 	, _active_view (nullptr)
+	, _vzoom_adjustment (0., 0., 1., .02, .1)
+	, _hzoom_adjustment (0., 0., 1., .02, .1)
+	, _ignore_zoom_sliders (false)
 	, bbt_metric (*this)
 	, _visible_channel (0)
 	, ignore_channel_changes (false)
 	, xcursor (nullptr)
+	, more_button (u8"\u22ef")
+	, _time_lines (nullptr)
+	, _beat_shades (nullptr)
 	, midi_inspector (nullptr)
 	, inspector_scroller (nullptr)
 	, inspector_button (_("<"))
@@ -425,9 +439,6 @@ Pianoroll::pack_inner (Gtk::Box& box)
 	EC_LOCAL_TEMPO_SCOPE;
 
 	box.pack_start (snap_box, false, false);
-	box.pack_start (*(manage (new ArdourVSpacer ())), false, false, 3);
-	box.pack_start (draw_box, false, false);
-	draw_box.show ();
 }
 
 void
@@ -442,25 +453,132 @@ Pianoroll::pack_outer (Gtk::Box& box)
 	}
 
 	box.pack_start (rec_box, false, false);
-	box.pack_start (visible_channel_label, false, false);
-	box.pack_start (visible_channel_selector, false, false);
 	box.pack_start (note_mode_button, false, false);
+}
 
-	if (expandable) {
-		box.pack_end (size_button, false, false);
-	}
+void
+Pianoroll::pack_right (Gtk::Box& box)
+{
+	EC_LOCAL_TEMPO_SCOPE;
 
 	ArdourWidgets::set_tooltip (automation_button, _("Select visible MIDI automation"));
+	box.pack_start (automation_button, false, false);
 
-	box.pack_end (automation_button, false, false);
-	box.pack_end (colors_dropdown, false, false);
+	more_button.set_name ("mouse mode button");
+	more_button.signal_clicked.connect (sigc::mem_fun (*this, &Pianoroll::popup_more_menu));
+	ArdourWidgets::set_tooltip (more_button, _("More: channel, new notes, regions, colours, view"));
+	box.pack_start (more_button, false, false);
+
+	if (expandable) {
+		box.pack_start (size_button, false, false);
+	}
+}
+
+void
+Pianoroll::popup_more_menu ()
+{
+	EC_LOCAL_TEMPO_SCOPE;
+
+	using namespace Gtk::Menu_Helpers;
+	using namespace Editing;
+
+	MenuList& items = more_menu.items ();
+	items.clear ();
+	more_menu.set_name ("ArdourContextMenu");
+
+	auto choice = [] (Gtk::Menu& m, std::string const& label, bool active, sigc::slot<void> chosen) {
+		Gtk::CheckMenuItem* i = Gtk::manage (new Gtk::CheckMenuItem (label, false));
+		i->set_draw_as_radio ();
+		i->set_active (active);
+		i->signal_activate ().connect (chosen);
+		i->show ();
+		m.append (*i);
+	};
+
+	auto submenu = [&items] (std::string const& name, std::string const& value) {
+		Gtk::Menu* m = Gtk::manage (new Gtk::Menu);
+		m->set_name ("ArdourContextMenu");
+		Gtk::MenuItem* i = Gtk::manage (new Gtk::MenuItem (string_compose (X_("%1: %2"), name, value), false));
+		i->set_submenu (*m);
+		i->show ();
+		items.push_back (*i);
+		return m;
+	};
+
+	auto action_choice = [&choice] (Gtk::Menu& m, Glib::RefPtr<Gtk::RadioAction> act) {
+		choice (m, act->get_short_label (), act->get_active (), [act] () { act->set_active (true); });
+	};
+
+	Gtk::Menu* m = submenu (_("Channel"), PBD::to_string (_visible_channel + 1));
+	for (int c = 0; c < 16; ++c) {
+		choice (*m, PBD::to_string (c + 1), c == _visible_channel, [this, c] () { set_visible_channel (c); });
+	}
+
+	m = submenu (_("Length of new notes"), draw_length_selector.get_text ());
+	for (auto g : { GridTypeNone, GridTypeBeat, GridTypeBeatDiv2, GridTypeBeatDiv4, GridTypeBeatDiv8, GridTypeBeatDiv16, GridTypeBeatDiv32 }) {
+		action_choice (*m, draw_length_actions[g]);
+	}
+
+	m = submenu (_("Velocity of new notes"), draw_velocity_selector.get_text ());
+	for (auto v : { DRAW_VEL_AUTO, 8, 32, 64, 82, 100, 127 }) {
+		action_choice (*m, draw_velocity_actions[v]);
+	}
+
+	items.push_back (SeparatorElem ());
 
 	if (!single_region) {
-		box.pack_end (region_dropdown, false, false);
-		box.pack_end (policy_dropdown, false, false);
-		region_dropdown.show ();
-		policy_dropdown.show ();
+		m = submenu (_("Edit"), _editing_policy == AllViews ? _("All Regions") : _("Active Region"));
+		choice (*m, _("All Regions"), _editing_policy == AllViews, [this] () { set_editing_policy (AllViews); });
+		choice (*m, _("Active Region"), _editing_policy == ActiveView, [this] () { set_editing_policy (ActiveView); });
+
+		if (!region_view_map.empty ()) {
+			m = submenu (_("Region"), _region ? _region->name () : std::string (X_("-")));
+			for (auto & [region,view] : region_view_map) {
+				std::weak_ptr<ARDOUR::Region> wr (region);
+				choice (*m, region->name (), region == _region, [this, wr] () {
+					std::shared_ptr<ARDOUR::Region> rr (wr.lock ());
+					if (rr) {
+						set_region (rr);
+					}
+				});
+			}
+		}
+		items.push_back (SeparatorElem ());
 	}
+
+	struct { ARDOUR::ColorMode mode; std::string name; } const colors[] = {
+		{ ARDOUR::MeterColors, _("Velocity") },
+		{ ARDOUR::ChannelColors, _("Channel") },
+		{ ARDOUR::TrackColor, _("Track") },
+		{ ARDOUR::PitchColors, _("Pitch") },
+	};
+	std::string color_name;
+	for (auto const & c : colors) {
+		if (c.mode == _color_mode) {
+			color_name = c.name;
+		}
+	}
+	m = submenu (_("Note colours"), color_name);
+	for (auto const & c : colors) {
+		ARDOUR::ColorMode const mode = c.mode;
+		choice (*m, c.name, mode == _color_mode, [this, mode] () { set_color_mode (mode); });
+	}
+	m->items ().push_back (SeparatorElem ());
+	m->items ().push_back (MenuElem (_("Setup"), sigc::mem_fun (*this, &Pianoroll::setup_colors)));
+
+	m = submenu (_("Zoom focus"), zoom_focus_strings[(int) zoom_focus ()]);
+	for (auto z : { Editing::ZoomFocusLeft, Editing::ZoomFocusRight, Editing::ZoomFocusCenter, Editing::ZoomFocusMouse }) {
+		Glib::RefPtr<Gtk::RadioAction> act = zoom_focus_actions[z];
+		choice (*m, zoom_focus_strings[(int) z], act->get_active (), [act] () { act->set_active (true); });
+	}
+
+	Gtk::CheckMenuItem* follow = Gtk::manage (new Gtk::CheckMenuItem (_("Follow Playhead"), false));
+	follow->set_active (follow_playhead_action->get_active ());
+	follow->signal_activate ().connect ([this] () { follow_playhead_action->set_active (!follow_playhead_action->get_active ()); });
+	follow->show ();
+	items.push_back (*follow);
+
+	Gtkmm2ext::anchored_menu_popup (&more_menu, &more_button, "", 1, gtk_get_current_event_time ());
 }
 
 void
@@ -556,10 +674,15 @@ Pianoroll::build_canvas ()
 	transport_loop_range_rect->hide();
 
 	/* a group to hold time (measure) lines
-	 * (grid lines are added to this group in EditingContext::maybe_draw_grid_lines)
+	 * (see update_grid ())
 	 */
 	time_line_group = new ArdourCanvas::Container (h_scroll_group);
 	CANVAS_DEBUG_NAME (time_line_group, "pianoroll time line group");
+	_beat_shades = new ArdourCanvas::RectSet (time_line_group);
+	CANVAS_DEBUG_NAME (_beat_shades, "pianoroll beat shades");
+	_time_lines = new ArdourCanvas::LineSet (time_line_group, ArdourCanvas::LineSet::Vertical);
+	_time_lines->set_extent (ArdourCanvas::COORD_MAX);
+	CANVAS_DEBUG_NAME (_time_lines, "pianoroll time lines");
 
 	n_timebars = 0;
 
@@ -605,9 +728,9 @@ Pianoroll::build_canvas ()
 
 	data_group->Event.connect (sigc::mem_fun (*this, &Pianoroll::data_group_event_handler));
 
-	// add a background color to match the main editor pianoroll look
+	// covers the whole area, for its events
 	ArdourCanvas::Rectangle* bg_rect = new ArdourCanvas::Rectangle (data_group, ArdourCanvas::Rect (0., 0., ArdourCanvas::COORD_MAX,  ArdourCanvas::COORD_MAX));
-	bg_rect->set_fill_color(UIConfiguration::instance().color_mod ("midi track base", "midi track base"));
+	bg_rect->set_fill_color (0x00000000); /* neutral: only the notes have a colour */
 	bg_rect->set_outline(false);
 
 	bg = new PianorollMidiBackground (data_group, *this);
@@ -648,8 +771,322 @@ Pianoroll::build_canvas ()
 	_canvas.set_can_focus ();
 	_canvas.signal_show().connect (sigc::mem_fun (*this, &CueEditor::catch_pending_show_region));
 
-	_toolbox.pack_start (_canvas_viewport, true, true);
-	_toolbox.reorder_child (_canvas_viewport, 1);
+	Gtk::HBox* canvas_box = manage (new Gtk::HBox);
+	canvas_box->pack_start (_canvas_viewport, true, true);
+	canvas_box->pack_start (build_zoom_sliders (), false, false);
+	canvas_box->show ();
+
+	_toolbox.pack_start (*canvas_box, true, true);
+	_toolbox.reorder_child (*canvas_box, 1);
+}
+
+/** finest zoom of the slider (samples per pixel); Ctrl+wheel can go further */
+static const double finest_slider_zoom = 16.;
+
+namespace {
+
+/** A quiet vertical slider (0..1, up = larger): grey, lighter under the mouse */
+class ZoomSlider : public Gtk::DrawingArea
+{
+public:
+	ZoomSlider (Gtk::Adjustment& a)
+		: _adj (a)
+		, _hover (false)
+		, _drag (false)
+		, _grab (0)
+	{
+		double const scale = UIConfiguration::instance ().get_ui_scale ();
+		_thumb = rint (22 * scale);
+		set_size_request (rint (18 * scale), rint (30 * scale));
+		add_events (Gdk::BUTTON_PRESS_MASK | Gdk::BUTTON_RELEASE_MASK | Gdk::POINTER_MOTION_MASK | Gdk::SCROLL_MASK | Gdk::ENTER_NOTIFY_MASK | Gdk::LEAVE_NOTIFY_MASK);
+		_adj.signal_value_changed ().connect (sigc::mem_fun (*this, &Gtk::Widget::queue_draw));
+	}
+
+protected:
+	double range () const { return std::max (1., (double) get_height () - _thumb); }
+	double thumb_y () const { return (1. - _adj.get_value ()) * range (); }
+
+	void move_to (double y) { _adj.set_value (std::max (0., std::min (1., 1. - y / range ()))); }
+
+	bool on_expose_event (GdkEventExpose* ev)
+	{
+		Cairo::RefPtr<Cairo::Context> cr = get_window ()->create_cairo_context ();
+		cr->rectangle (ev->area.x, ev->area.y, ev->area.width, ev->area.height);
+		cr->clip ();
+
+		Gtkmm2ext::Color const c = UIConfiguration::instance ().color ("gtk_foreground");
+		double const w = get_width ();
+		double const tw = rint (w * .6);
+
+		Gtkmm2ext::set_source_rgba (cr, Gtkmm2ext::change_alpha (c, .15));
+		cr->rectangle (rint (w / 2.) - 1., _thumb / 2., 2., range ());
+		cr->fill ();
+
+		Gtkmm2ext::set_source_rgba (cr, Gtkmm2ext::change_alpha (c, (_hover || _drag) ? .9 : .4));
+		Gtkmm2ext::rounded_rectangle (cr, rint ((w - tw) / 2.), rint (thumb_y ()), tw, _thumb, 3.);
+		cr->fill ();
+		return true;
+	}
+
+	bool on_button_press_event (GdkEventButton* ev)
+	{
+		if (ev->button != 1 || ev->type != GDK_BUTTON_PRESS) {
+			return true;
+		}
+		double const t = thumb_y ();
+		if (ev->y < t || ev->y > t + _thumb) {
+			/* beside the thumb: it jumps there */
+			_grab = _thumb / 2.;
+			move_to (ev->y - _grab);
+		} else {
+			_grab = ev->y - t;
+		}
+		_drag = true;
+		queue_draw ();
+		return true;
+	}
+
+	bool on_motion_notify_event (GdkEventMotion* ev)
+	{
+		if (_drag) {
+			move_to (ev->y - _grab);
+		}
+		return true;
+	}
+
+	bool on_button_release_event (GdkEventButton* ev)
+	{
+		if (ev->button == 1) {
+			_drag = false;
+			queue_draw ();
+		}
+		return true;
+	}
+
+	bool on_scroll_event (GdkEventScroll* ev)
+	{
+		if (ev->direction == GDK_SCROLL_UP) {
+			_adj.set_value (std::min (1., _adj.get_value () + _adj.get_page_increment () / 2.));
+		} else if (ev->direction == GDK_SCROLL_DOWN) {
+			_adj.set_value (std::max (0., _adj.get_value () - _adj.get_page_increment () / 2.));
+		}
+		return true;
+	}
+
+	bool on_enter_notify_event (GdkEventCrossing*) { _hover = true; queue_draw (); return false; }
+	bool on_leave_notify_event (GdkEventCrossing*) { _hover = false; queue_draw (); return false; }
+
+private:
+	Gtk::Adjustment& _adj;
+	bool             _hover;
+	bool             _drag;
+	double           _grab;
+	double           _thumb;
+};
+
+} // namespace
+
+Gtk::Widget&
+Pianoroll::build_zoom_sliders ()
+{
+	/* one above the other, the same height */
+	Gtk::VBox* box     = manage (new Gtk::VBox);
+	Gtk::VBox* sliders = manage (new Gtk::VBox (true, 6));
+
+	struct { Gtk::Adjustment& adj; const char* symbol; const char* tip; } const defs[] = {
+		{ _vzoom_adjustment, u8"\u2195", _("Height of the note rows (also Alt+mouse wheel)") },
+		{ _hzoom_adjustment, u8"\u2194", _("Length: zoom in time (also Ctrl+mouse wheel)") },
+	};
+
+	for (auto const & d : defs) {
+		Gtk::VBox*  column = manage (new Gtk::VBox);
+		Gtk::Label* label  = manage (new Gtk::Label (d.symbol));
+		ZoomSlider* slider = manage (new ZoomSlider (d.adj));
+
+		ArdourWidgets::set_tooltip (*slider, d.tip);
+
+		column->pack_start (*label, false, false, 2);
+		column->pack_start (*slider, true, true);
+		sliders->pack_start (*column, true, true);
+	}
+
+	box->pack_start (*sliders, true, true);
+	box->pack_start (full_zoom_button, false, false, 4);
+	box->set_border_width (2);
+
+	_vzoom_adjustment.signal_value_changed().connect (sigc::mem_fun (*this, &Pianoroll::vzoom_slider_moved));
+	_hzoom_adjustment.signal_value_changed().connect (sigc::mem_fun (*this, &Pianoroll::hzoom_slider_moved));
+
+	/* follow the mouse wheel, the zoom buttons etc. */
+	bg->NoteRangeChanged.connect (sigc::mem_fun (*this, &Pianoroll::update_zoom_sliders));
+	ZoomChanged.connect (sigc::mem_fun (*this, &Pianoroll::update_zoom_sliders));
+
+	box->show_all ();
+	return *box;
+}
+
+/** Bars stand out, beats are faint, finer divisions appear only when there is
+ * room for them. The drum view has no beat lines: every other beat is shaded.
+ */
+void
+Pianoroll::update_grid ()
+{
+	EC_LOCAL_TEMPO_SCOPE;
+
+	if (!_session || !_time_lines) {
+		return;
+	}
+
+	ArdourCanvas::LineSet::ResetRAII lr (*_time_lines);
+	ArdourCanvas::RectSet::ResetRAII rr (*_beat_shades);
+
+	if (grid_type () == Editing::GridTypeNone || _track_canvas_width <= 0) {
+		return;
+	}
+
+	uint32_t bar_mod  = 0;
+	uint32_t beat_div = 1;
+
+	switch (bbt_ruler_scale) {
+	case bbt_show_many:            bar_mod = 128; break;
+	case bbt_show_64:              bar_mod = 64; break;
+	case bbt_show_16:              bar_mod = 16; break;
+	case bbt_show_4:               bar_mod = 4; break;
+	case bbt_show_1:               bar_mod = 1; break;
+	case bbt_show_quarters:        beat_div = 1; break;
+	case bbt_show_eighths:         beat_div = 2; break;
+	case bbt_show_sixteenths:      beat_div = 4; break;
+	case bbt_show_thirtyseconds:   beat_div = 8; break;
+	case bbt_show_sixtyfourths:    beat_div = 16; break;
+	case bbt_show_onetwentyeighths: beat_div = 32; break;
+	}
+
+	Temporal::TempoMap::SharedPtr tmap (Temporal::TempoMap::use ());
+	samplecnt_t const sr    = _session->sample_rate ();
+	samplepos_t const right = _leftmost_sample + current_page_samples ();
+	Beats const       first = std::max (Beats (), tmap->quarters_at_sample (_leftmost_sample).round_down_to_beat ());
+
+	/* finer divisions only with enough space between the lines */
+	double const beat_px  = sample_to_pixel_unrounded (tmap->sample_at (first + Beats (1, 0)) - tmap->sample_at (first));
+	double const ui_scale = UIConfiguration::instance ().get_ui_scale ();
+	while (beat_div > 1 && beat_px / beat_div < 16. * ui_scale) {
+		beat_div /= 2;
+	}
+
+	Temporal::TempoMapPoints grid;
+	tmap->get_grid (grid, std::max (tmap->superclock_at (first), (superclock_t) 0), samples_to_superclock (right, sr), bar_mod, beat_div);
+
+	bool const             drums = bg->note_mode () == ARDOUR::Percussive;
+	Gtkmm2ext::Color const line  = UIConfiguration::instance ().color ("piano roll white");
+	Gtkmm2ext::Color const bar   = UINT_RGBA_CHANGE_A (line, 0x80);
+	Gtkmm2ext::Color const beat  = UINT_RGBA_CHANGE_A (line, 0x30);
+	Gtkmm2ext::Color const fine  = UINT_RGBA_CHANGE_A (line, 0x18);
+	Gtkmm2ext::Color const shade = UINT_RGBA_CHANGE_A (line, 0x14);
+
+	double shade_from = -1.;
+
+	for (auto const & p : grid) {
+		Temporal::BBT_Time const bbt (p.bbt ());
+		double const             x = sample_to_pixel (p.sample_is_dangerous (sr));
+
+		if (bbt.ticks == 0 && shade_from >= 0.) {
+			_beat_shades->add_rect (0, ArdourCanvas::Rect (shade_from, 0., x, ArdourCanvas::COORD_MAX), shade);
+			shade_from = -1.;
+		}
+
+		if (bbt.is_bar ()) {
+			_time_lines->add_coord (x, 1.0, bar);
+		} else if (bar_mod) {
+			continue;
+		} else if (bbt.ticks != 0) {
+			_time_lines->add_coord (x, 1.0, fine);
+		} else if (!drums) {
+			_time_lines->add_coord (x, 1.0, beat);
+		}
+
+		if (drums && !bar_mod && bbt.ticks == 0 && bbt.beats % 2 == 0) {
+			shade_from = x;
+		}
+	}
+
+	if (shade_from >= 0.) {
+		_beat_shades->add_rect (0, ArdourCanvas::Rect (shade_from, 0., sample_to_pixel (right), ArdourCanvas::COORD_MAX), shade);
+	}
+}
+
+samplecnt_t
+Pianoroll::coarsest_zoom () const
+{
+	EC_LOCAL_TEMPO_SCOPE;
+
+	/* same limit as temporal_zoom_step_scale () */
+	std::pair<timepos_t, timepos_t> ext = max_zoom_extent ();
+	return (ext.second.samples() - ext.first.samples()) / std::max (1., (double) _track_canvas_width);
+}
+
+samplecnt_t
+Pianoroll::hzoom_slider_to_spp () const
+{
+	double const coarsest = std::max (finest_slider_zoom, (double) coarsest_zoom ());
+	return llrint (coarsest * pow (finest_slider_zoom / coarsest, _hzoom_adjustment.get_value ()));
+}
+
+void
+Pianoroll::vzoom_slider_moved ()
+{
+	if (_ignore_zoom_sliders) {
+		return;
+	}
+	PBD::Unwinder<bool> uw (_ignore_zoom_sliders, true);
+	bg->set_vertical_zoom (_vzoom_adjustment.get_value ());
+}
+
+void
+Pianoroll::hzoom_slider_moved ()
+{
+	EC_LOCAL_TEMPO_SCOPE;
+
+	if (_ignore_zoom_sliders || !_session || _track_canvas_width <= 0) {
+		return;
+	}
+
+	samplecnt_t const spp = hzoom_slider_to_spp ();
+
+	if (zoom_focus () == Editing::ZoomFocusMouse) {
+		/* the mouse is on the slider, not on the notes: keep the middle */
+		PBD::Unwinder<bool> uw (temporary_zoom_focus_change, true);
+		set_zoom_focus (Editing::ZoomFocusCenter);
+		temporal_zoom (spp);
+		set_zoom_focus (Editing::ZoomFocusMouse);
+	} else {
+		temporal_zoom (spp);
+	}
+}
+
+void
+Pianoroll::update_zoom_sliders ()
+{
+	EC_LOCAL_TEMPO_SCOPE;
+
+	if (_ignore_zoom_sliders || _track_canvas_width <= 0) {
+		return;
+	}
+
+	PBD::Unwinder<bool> uw (_ignore_zoom_sliders, true);
+
+	_vzoom_adjustment.set_value (bg->vertical_zoom ());
+
+	/* zoom levels are whole numbers: leave a slider that already stands for
+	 * this one alone, it would jump under the mouse
+	 */
+	if (hzoom_slider_to_spp () != samples_per_pixel) {
+		double const coarsest = coarsest_zoom ();
+		double       v        = 0.;
+		if (coarsest > finest_slider_zoom) {
+			v = log (coarsest / std::max ((double) samples_per_pixel, 1.)) / log (coarsest / finest_slider_zoom);
+		}
+		_hzoom_adjustment.set_value (std::max (0., std::min (1., v)));
+	}
 }
 
 bool
@@ -963,6 +1400,7 @@ Pianoroll::canvas_allocate (Gtk::Allocation alloc)
 		zoom_in_allocate = false;
 	}
 
+	update_zoom_sliders ();
 	update_grid ();
 
 	instant_save ();
@@ -1977,6 +2415,29 @@ Pianoroll::set_region (std::shared_ptr<ARDOUR::Region> region)
 }
 
 void
+Pianoroll::update_used_notes ()
+{
+	std::set<uint8_t> used;
+
+	for (auto & [region,view] : region_view_map) {
+		std::shared_ptr<ARDOUR::MidiRegion> mr (std::dynamic_pointer_cast<ARDOUR::MidiRegion> (region));
+		std::shared_ptr<ARDOUR::MidiModel> model (mr ? mr->model () : std::shared_ptr<ARDOUR::MidiModel> ());
+		if (!model) {
+			continue;
+		}
+		ARDOUR::MidiModel::ReadLock lm (model->read_lock ());
+		for (auto const & n : model->notes ()) {
+			used.insert (n->note ());
+		}
+	}
+
+	bg->set_used_notes (used);
+	if (prh) {
+		prh->redraw ();
+	}
+}
+
+void
 Pianoroll::update_drum_rows ()
 {
 	if (!bg) {
@@ -1995,15 +2456,10 @@ Pianoroll::update_drum_rows ()
 	 * "all drums" every named drum sound of the instrument (or the
 	 * General MIDI percussion map). */
 	std::set<uint8_t> notes;
-	for (auto & [region,view] : region_view_map) {
-		std::shared_ptr<ARDOUR::MidiRegion> mr (std::dynamic_pointer_cast<ARDOUR::MidiRegion> (region));
-		std::shared_ptr<ARDOUR::MidiModel> model (mr ? mr->model () : std::shared_ptr<ARDOUR::MidiModel> ());
-		if (!model) {
-			continue;
-		}
-		ARDOUR::MidiModel::ReadLock lm (model->read_lock ());
-		for (auto const & n : model->notes ()) {
-			notes.insert (n->note ());
+	update_used_notes ();
+	for (int n = 0; n < 128; ++n) {
+		if (bg->note_used (n)) {
+			notes.insert (n);
 		}
 	}
 
@@ -2464,6 +2920,7 @@ Pianoroll::note_mode_chosen (ARDOUR::NoteMode mode)
 			prh->resize ();
 			partition_height ();
 		}
+		update_grid ();
 		if (bg->note_mode() == Percussive) {
 			note_mode_button.set_active_state (Gtkmm2ext::ExplicitActive);
 		} else {

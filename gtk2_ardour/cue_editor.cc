@@ -534,22 +534,29 @@ CueEditor::build_upper_toolbar ()
 	build_zoom_focus_menu ();
 	zoom_focus_selector.set_text (zoom_focus_strings[(int)zoom_focus()]);
 
-	toolbar_right->pack_start (*(manage (new ArdourScalingSpacer (16, 1))), false, false);
-	toolbar_right->pack_start (follow_playhead_button, false, false);
-	toolbar_right->pack_start (*(manage (new ArdourVSpacer ())), false, false, 3);
-	toolbar_right->pack_start (zoom_in_button, false, false);
-	toolbar_right->pack_start (zoom_out_button, false, false);
-	toolbar_right->pack_start (full_zoom_button, false, false);
-	toolbar_right->pack_start (zoom_focus_selector, false, false);
+	pack_right (*toolbar_right);
 
 	toolbar_outer->pack_end (*toolbar_right, false, false);
 	_toolbox.pack_start (*toolbar_outer, false, false); // VBox
+	_toolbar = toolbar_outer;
 
 	_hpacker.pack_start (_toolbox, true, true);
 
 	_contents.add (_hpacker);
 	_contents.signal_unmap().connect ([this]()  { get_canvas_viewport()->unmap (); }, false);
 	_contents.signal_map().connect ([this]() { get_canvas_viewport()->map (); }, false);
+}
+
+void
+CueEditor::pack_right (Gtk::Box& box)
+{
+	box.pack_start (*(manage (new ArdourScalingSpacer (16, 1))), false, false);
+	box.pack_start (follow_playhead_button, false, false);
+	box.pack_start (*(manage (new ArdourVSpacer ())), false, false, 3);
+	box.pack_start (zoom_in_button, false, false);
+	box.pack_start (zoom_out_button, false, false);
+	box.pack_start (full_zoom_button, false, false);
+	box.pack_start (zoom_focus_selector, false, false);
 }
 
 void
@@ -1311,7 +1318,13 @@ CueEditor::full_zoom_clicked()
 
 	std::pair<Temporal::timepos_t,Temporal::timepos_t> dur (get_context_extent());
 	samplecnt_t s = dur.second.samples() - dur.first.samples();
-	reposition_and_zoom (0,  (s / (double) _visible_canvas_width));
+
+	if (_track_canvas_width <= 0) {
+		return;
+	}
+
+	/* without the piano keys; rounded up, so that the end is visible, too */
+	reposition_and_zoom (0, ceil (s / _track_canvas_width));
 }
 
 void

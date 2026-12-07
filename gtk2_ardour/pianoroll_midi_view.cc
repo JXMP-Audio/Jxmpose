@@ -35,6 +35,7 @@
 #include "hit.h"
 #include "keyboard.h"
 #include "mergeable_line.h"
+#include "pianoroll.h"
 #include "pianoroll_automation_line.h"
 #include "pianoroll_midi_view.h"
 #include "pianoroll_velocity.h"
@@ -275,6 +276,11 @@ PianorollMidiView::clear_ghost_events ()
 void
 PianorollMidiView::ghosts_model_changed ()
 {
+	Pianoroll* pr = dynamic_cast<Pianoroll*> (&_editing_context);
+	if (pr) {
+		pr->update_used_notes ();
+	}
+
 	AutomationLane* lane = automation_lane_by_param (MidiVelocityAutomation);
 	if (lane) {
 		lane->velocity_display->clear();
