@@ -22,6 +22,7 @@
  */
 
 #include "pbd/error.h"
+#include "pbd/types_convert.h"
 
 #include "ardour/amp.h"
 #include "ardour/audioengine.h"
@@ -40,6 +41,7 @@
 #include "ardour/monitor_control.h"
 #include "ardour/playlist.h"
 #include "ardour/playlist_factory.h"
+#include "ardour/plugin_insert.h"
 #include "ardour/polarity_processor.h"
 #include "ardour/port.h"
 #include "ardour/processor.h"
@@ -310,6 +312,222 @@ Track::FreezeState
 Track::freeze_state() const
 {
 	return _freeze_record.state;
+}
+
+/** The last plugin before the fader that can be rendered, if there is audio at that point. */
+std::shared_ptr<Processor>
+Track::freeze_endpoint () const
+{
+	PBD::RWLock::ReaderLock lm (_processor_lock);
+
+	std::shared_ptr<Processor> rv;
+	bool                       seen_reader = false;
+
+	for (auto const& p : _processors) {
+		if (p == _amp) {
+			break;
+		}
+		if (p == _disk_reader) {
+			seen_reader = true;
+			continue;
+		}
+		if (!seen_reader) {
+			continue;
+		}
+		if (!can_freeze_processor (p)) {
+			/* sends and inserts still work while the track is frozen, and all that follows */
+			break;
+		}
+		if (std::dynamic_pointer_cast<PluginInsert> (p)) {
+			rv = p;
+		}
+	}
+
+	if (!rv || rv->output_streams ().n_audio () == 0) {
+		return std::shared_ptr<Processor> ();
+	}
+
+	return rv;
+}
+
+bool
+Track::can_freeze () const
+{
+	return freeze_endpoint () != 0;
+}
+
+bool
+Track::frozen_outdated () const
+{
+	return _frozen_until && content_fingerprint () != _frozen_fingerprint;
+}
+
+void
+Track::play_frozen (std::shared_ptr<Processor> until, uint32_t channels, std::shared_ptr<Playlist> pl)
+{
+	_freeze_record.playlist = pl;
+	_freeze_record.state    = Frozen;
+	pl->use ();
+
+	{
+		PBD::Mutex::Lock lx (AudioEngine::instance ()->process_lock ());
+		/* only the disk reader gets it, the track keeps its own playlist */
+		_disk_reader->use_playlist (DataType::AUDIO, pl);
+		_disk_reader->set_frozen_channels (channels);
+		_frozen_until = until;
+		if (!_session.loading ()) {
+			/* otherwise the session does that later */
+			configure_processors (0);
+		}
+	}
+
+	watch_frozen_content ();
+
+	processor_latency_changed (); /* EMIT SIGNAL */
+	FreezeChange (); /* EMIT SIGNAL */
+}
+
+/** @return false if it was cancelled or failed, the track is then as before */
+bool
+Track::render_frozen (InterThreadInfo& itt)
+{
+	std::shared_ptr<Processor> until   = freeze_endpoint ();
+	std::shared_ptr<Playlist>  content = playlist ();
+
+	if (!until || !content) {
+		return false;
+	}
+
+	/* Some instruments and effects play on their own, with the transport, so take all of the session */
+	samplepos_t start = _session.current_start_sample ();
+	samplepos_t end   = _session.current_end_sample ();
+
+	if (!content->empty ()) {
+		std::pair<timepos_t, timepos_t> const extent = content->get_extent ();
+		const samplepos_t                     first  = extent.first.samples ();
+		const samplepos_t                     last   = extent.second.samples ();
+		start = end > start ? std::min (start, first) : first;
+		end   = std::max (end, last);
+	}
+
+	std::vector<std::shared_ptr<Source>> srcs;
+
+	if (!_session.write_one_track (*this, start, end, false, srcs, itt, until, true, false, false,
+	                               string_compose (_("%1 frozen"), name ()), "", 30 * _session.sample_rate ())) {
+		return false;
+	}
+
+	string   playlist_name;
+	uint32_t n = 1;
+	do {
+		playlist_name = string_compose ("<F%2>%1", content->name (), n++);
+	} while (_session.playlists ()->by_name (playlist_name));
+
+	PropertyList plist;
+	plist.add (Properties::start, timepos_t (0));
+	plist.add (Properties::length, srcs[0]->length ());
+	plist.add (Properties::name, playlist_name);
+	plist.add (Properties::whole_file, true);
+
+	std::shared_ptr<Region>      region (RegionFactory::create (srcs, plist, false));
+	std::shared_ptr<AudioRegion> ar = std::dynamic_pointer_cast<AudioRegion> (region);
+	if (ar) {
+		/* a drum at the very start must keep its attack */
+		ar->set_fade_in_active (false);
+	}
+
+	/* no set_orig_track_id (): it is not one of the playlists that can be selected for this track */
+	std::shared_ptr<Playlist> pl = PlaylistFactory::create (DataType::AUDIO, _session, playlist_name, false);
+	pl->add_region (region, timepos_t (start));
+	pl->set_frozen (true);
+	region->set_locked (true);
+
+	_record_enable_control->set_value (0, Controllable::NoGroup);
+	_frozen_fingerprint = content_fingerprint ();
+
+	play_frozen (until, until->output_streams ().n_audio (), pl);
+	_session.set_dirty ();
+	return true;
+}
+
+void
+Track::drop_frozen ()
+{
+	if (!_frozen_until) {
+		return;
+	}
+
+	std::shared_ptr<Playlist> pl = _freeze_record.playlist;
+
+	_frozen_connections.drop_connections ();
+
+	{
+		PBD::Mutex::Lock lx (AudioEngine::instance ()->process_lock ());
+		_frozen_until.reset ();
+		if (_playlists[DataType::AUDIO]) {
+			_disk_reader->use_playlist (DataType::AUDIO, _playlists[DataType::AUDIO]);
+		} else {
+			_disk_reader->drop_playlist (DataType::AUDIO);
+		}
+		_disk_reader->set_frozen_channels (0);
+
+		foreach_processor ([] (std::weak_ptr<Processor> wp) {
+			std::shared_ptr<Processor> p = wp.lock ();
+			if (p && p->frozen ()) {
+				/* no remains of what was played before */
+				p->flush ();
+			}
+		});
+
+		configure_processors (0);
+	}
+
+	_freeze_record.playlist.reset ();
+	_freeze_record.state = UnFrozen;
+
+	if (pl) {
+		/* The files stay until "Clean-up Unused Sources": a saved session or a snapshot may use them. */
+		pl->release ();
+		pl->drop_references ();
+	}
+
+	processor_latency_changed (); /* EMIT SIGNAL */
+	_session.set_dirty ();
+	FreezeChange (); /* EMIT SIGNAL */
+}
+
+/** not "freeze-info" as in Ardour, there the playlist is the one to go back to */
+XMLNode*
+Track::frozen_state (string const& node_name) const
+{
+	XMLNode* node = new XMLNode (node_name);
+	node->set_property ("playlist-id", _freeze_record.playlist->id ());
+	node->set_property ("until", _frozen_until->id ());
+	node->set_property ("channels", _frozen_until->output_streams ().n_audio ());
+	return node;
+}
+
+bool
+Track::set_frozen_state (XMLNode const& node)
+{
+	PBD::ID  playlist_id;
+	PBD::ID  until_id;
+	uint32_t channels;
+
+	if (!node.get_property ("playlist-id", playlist_id) || !node.get_property ("until", until_id) || !node.get_property ("channels", channels)) {
+		return false;
+	}
+
+	std::shared_ptr<Playlist>  pl    = _session.playlists ()->by_id (playlist_id);
+	std::shared_ptr<Processor> until = processor_by_id (until_id);
+
+	if (!pl || !until) {
+		warning << string_compose (_("The frozen audio of track \"%1\" is missing, the track is not frozen any more."), name ()) << endmsg;
+		return false;
+	}
+
+	play_frozen (until, channels, pl);
+	return true;
 }
 
 bool
@@ -793,7 +1011,10 @@ Track::use_playlist (DataType dt, std::shared_ptr<Playlist> p, bool set_orig)
 {
 	int ret;
 
-	if ((ret = _disk_reader->use_playlist (dt, p)) == 0) {
+	/* the disk reader of a frozen track plays what was rendered, until the track is unfrozen */
+	const bool frozen = _frozen_until && dt == DataType::AUDIO;
+
+	if ((ret = frozen ? 0 : _disk_reader->use_playlist (dt, p)) == 0) {
 		if ((ret = _disk_writer->use_playlist (dt, p)) == 0) {
 			if (set_orig) {
 				p->set_orig_track_id (id());
@@ -842,6 +1063,12 @@ Track::use_playlist (DataType dt, std::shared_ptr<Playlist> p, bool set_orig)
 
 	_session.set_dirty ();
 	PlaylistChanged (); /* EMIT SIGNAL */
+
+	if (frozen) {
+		_frozen_connections.drop_connections ();
+		watch_frozen_content ();
+		FrozenContentChanged (); /* EMIT SIGNAL */
+	}
 
 	return ret;
 }

@@ -56,16 +56,6 @@ public:
 	/** Play the notes again. The transport must be stopped. */
 	void unfreeze ();
 
-	/** @return false if there is no audio to freeze: no instrument, or not between player and fader */
-	bool can_freeze () const;
-
-	/** the audio that is played while the track is frozen, otherwise null */
-	std::shared_ptr<Playlist> frozen_playlist () const { return _freeze_record.playlist; }
-
-	/** The notes of a frozen track are not the ones that were rendered any more (undo, tempo change ...).
-	 *  Emitted in any thread, \ref unfreeze is up to the receiver. */
-	PBD::Signal<void()> FrozenNotesChanged;
-
 	bool bounceable (std::shared_ptr<Processor>, bool include_endpoint) const;
 
 	int export_stuff (BufferSet&                  bufs,
@@ -200,13 +190,10 @@ private:
 	void set_state_part_two ();
 	void set_state_part_three ();
 
-	PBD::ScopedConnection      _chord_connection;
-	MidiNoteTracker            _rendered_notes;     ///< notes that are on while the track is rendered
-	uint64_t                   _frozen_fingerprint; ///< of the notes that were rendered
-	uint64_t                   notes_fingerprint () const;
-	void                       check_frozen_notes ();
-	std::shared_ptr<Processor> freeze_endpoint () const;
-	void                       play_frozen (std::shared_ptr<Processor>, uint32_t channels, std::shared_ptr<Playlist>);
+	MidiNoteTracker _rendered_notes; ///< notes that are on while the track is rendered
+	uint64_t content_fingerprint () const;
+	void     check_frozen_content ();
+	void     watch_frozen_content ();
 
 	int no_roll_unlocked (pframes_t nframes, samplepos_t start_sample, samplepos_t end_sample, bool state_changing);
 	void push_midi_input_to_step_edit_ringbuffer (samplecnt_t nframes);

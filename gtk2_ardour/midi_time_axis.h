@@ -66,16 +66,6 @@ namespace Evoral {
 	template<typename Time> class Note;
 }
 
-namespace ArdourCanvas {
-	class Container;
-	class Rectangle;
-	class Text;
-}
-
-namespace ArdourWaveView {
-	class WaveView;
-}
-
 class PublicEditor;
 class MidiStreamView;
 class PianoRollHeader;
@@ -114,9 +104,6 @@ public:
 
 	StepEditor* step_editor() { return _step_editor; }
 
-	/** render the track and play the audio, or go back to the notes */
-	void toggle_freeze ();
-	void set_samples_per_pixel (double);
 	void check_step_edit ();
 
 	void first_idle ();
@@ -168,25 +155,7 @@ private:
 
 	void update_control_names ();
 
-	/* a frozen track shows the waveform in place of the notes */
-	void map_frozen ();
-	void unfreeze ();
-	void frozen_notes_changed ();
-	void frozen_notes_changed_idle ();
-	bool stop_transport_for_freeze ();
-	void position_frozen_view ();
-	void drop_frozen_view ();
-	bool frozen_view_event (GdkEvent*);
-
-	ArdourWidgets::ArdourButton             _freeze_button;
-	ArdourCanvas::Container*                _frozen_group;
-	ArdourCanvas::Rectangle*                _frozen_bg;
-	ArdourCanvas::Rectangle*                _frozen_frame;
-	ArdourCanvas::Text*                     _frozen_text;
-	std::vector<ArdourWaveView::WaveView*>  _frozen_waves;
-	Gtk::Menu*                              _frozen_menu;
-	sigc::connection                        _frozen_idle;
-	PBD::ID                                 _frozen_shown; ///< playlist
+	void prepare_freeze ();
 
 	bool                          _ignore_signals;
 	bool                          _asked_all_automation;

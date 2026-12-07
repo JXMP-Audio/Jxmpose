@@ -37,6 +37,7 @@ class LIBARDOUR_API AudioTrack : public Track
 	AudioTrack (Session&, std::string name = "", TrackMode m = Normal);
 	~AudioTrack ();
 
+	MonitorState monitoring_state () const;
 	MonitorState get_input_monitoring_state (bool recording, bool talkback) const;
 
 	void freeze_me (InterThreadInfo&);
@@ -59,6 +60,10 @@ class LIBARDOUR_API AudioTrack : public Track
 	int  deprecated_use_diskstream_connections ();
 	void set_state_part_two ();
 	void set_state_part_three ();
+
+	uint64_t content_fingerprint () const;
+	void     watch_frozen_content ();
+	void     check_frozen_content ();
 };
 
 } // namespace ARDOUR

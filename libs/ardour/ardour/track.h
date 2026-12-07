@@ -80,8 +80,23 @@ public:
 
 	FreezeState freeze_state() const;
 
+	/** Render the track with its instrument and effects up to the fader, and play that instead.
+	 *  Nothing is changed if it is cancelled or fails. The transport must be stopped. */
 	virtual void freeze_me (InterThreadInfo&) = 0;
+	/** Play the track itself again. The transport must be stopped. */
 	virtual void unfreeze () = 0;
+
+	/** @return false if there is nothing to freeze: no plugin between player and fader, or no audio there */
+	bool can_freeze () const;
+
+	/** the audio that is played while the track is frozen, otherwise null */
+	std::shared_ptr<Playlist> frozen_playlist () const { return _frozen_until ? _freeze_record.playlist : std::shared_ptr<Playlist> (); }
+
+	/** The content of a frozen track may not be what was rendered any more (undo, tempo change ...).
+	 *  Emitted in any thread. The receiver asks \ref frozen_outdated later on, and calls \ref unfreeze. */
+	PBD::Signal<void()> FrozenContentChanged;
+
+	bool frozen_outdated () const;
 
 	/** Test if the track can be bounced with the given settings.
 	 * If sends/inserts/returns are present in the signal path or the given track
@@ -233,6 +248,22 @@ protected:
 	virtual void set_state_part_two () = 0;
 
 	FreezeRecord _freeze_record;
+
+	uint64_t                  _frozen_fingerprint = 0; ///< of the content that was rendered
+	PBD::ScopedConnectionList _frozen_connections;     ///< while the track is frozen
+
+	/** a number that changes with the notes or the audio that the plugins get */
+	virtual uint64_t content_fingerprint () const { return 0; }
+	/** have \ref FrozenContentChanged emitted, connect with _frozen_connections */
+	virtual void watch_frozen_content () {}
+
+	std::shared_ptr<Processor> freeze_endpoint () const;
+	bool                       render_frozen (InterThreadInfo&);
+	void                       play_frozen (std::shared_ptr<Processor>, uint32_t channels, std::shared_ptr<Playlist>);
+	void                       drop_frozen ();
+	XMLNode*                   frozen_state (std::string const& node_name) const;
+	bool                       set_frozen_state (XMLNode const&);
+
 	XMLNode*      pending_state;
 
 	std::shared_ptr<AutomationControl> _record_enable_control;

@@ -1672,37 +1672,12 @@ Editor::popup_track_context_menu (int button, int32_t time, ItemType item_type, 
 		return;
 	}
 
-	if (item_type != SelectionItem && clicked_routeview && clicked_routeview->audio_track()) {
-
-		/* Bounce to disk */
-
-		using namespace Menu_Helpers;
-		MenuList& edit_items  = menu->items();
-
-		edit_items.push_back (SeparatorElem());
-
-		switch (clicked_routeview->audio_track()->freeze_state()) {
-		case AudioTrack::NoFreeze:
-			edit_items.push_back (MenuElem (_("Freeze"), sigc::mem_fun(*this, &Editor::freeze_route)));
-			break;
-
-		case AudioTrack::Frozen:
-			edit_items.push_back (MenuElem (_("Unfreeze"), sigc::mem_fun(*this, &Editor::unfreeze_route)));
-			break;
-
-		case AudioTrack::UnFrozen:
-			edit_items.push_back (MenuElem (_("Freeze"), sigc::mem_fun(*this, &Editor::freeze_route)));
-			break;
-		}
-
-	}
-
-	if (item_type != SelectionItem && clicked_routeview && clicked_routeview->is_midi_track ()) {
-		MidiTimeAxisView* mtv = dynamic_cast<MidiTimeAxisView*> (clicked_routeview);
-		if (mtv && mtv->midi_track ()->can_freeze ()) {
-			/* a frozen track has its own menu */
+	if (item_type != SelectionItem && clicked_routeview && clicked_routeview->is_track ()) {
+		std::shared_ptr<Track> track  = clicked_routeview->track ();
+		const bool             frozen = track->freeze_state () == Track::Frozen;
+		if (frozen || track->can_freeze ()) {
 			menu->items ().push_back (Menu_Helpers::SeparatorElem ());
-			menu->items ().push_back (Menu_Helpers::MenuElem (_("Freeze"), sigc::mem_fun (*mtv, &MidiTimeAxisView::toggle_freeze)));
+			menu->items ().push_back (Menu_Helpers::MenuElem (frozen ? _("Unfreeze") : _("Freeze"), sigc::mem_fun (*clicked_routeview, &RouteTimeAxisView::toggle_freeze)));
 		}
 	}
 

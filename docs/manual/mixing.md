@@ -66,30 +66,34 @@ the track's instrument; right-click a knob to assign any setting of any
 plugin on the track. `Ctrl`+middle-click a knob and move a knob on your MIDI
 controller to link them.
 
-## Freeze: instruments that need too much CPU
+## Freeze: instruments and effects that need too much CPU
 
-The **snowflake** button on a MIDI track with an instrument plays the whole
-track into an audio file, with its instrument and effects, and then plays that
-file instead. The instrument and those effects stop using the CPU. A window
-shows how many % are done; *Cancel* leaves the track as it was.
+The **snowflake** button on a track plays the whole track into an audio file,
+with its instrument and effects, and then plays that file instead. The
+instrument and those effects stop using the CPU. It works on MIDI tracks with
+an instrument and on audio tracks with effects. A window shows how many % are
+done; *Cancel* leaves the track as it was.
 
-A frozen track shows a waveform instead of the notes. **Click the snowflake
-again** (or right-click the waveform › *Unfreeze*) to get the notes and plugins
-back exactly as they were.
+A frozen track shows one grey waveform instead of the notes or regions. **Click
+the snowflake again** (or right-click the waveform › *Unfreeze*) to get
+everything back exactly as it was.
 
 - Volume, pan, mute, solo, sends and plugins after the fader still work live.
-- Notes, recording and the plugin list are locked until you unfreeze.
-- If the notes change anyway (undo, another tempo), the track unfreezes by
-  itself, so you never hear an old version. Freeze it again when you are done.
+- Notes, regions, recording and the plugin list are locked until you unfreeze.
+- If the notes or regions change anyway (undo, another tempo), the track
+  unfreezes by itself, so you never hear an old version. Freeze it again when
+  you are done.
 - Changed plugin automation is heard only after you unfreeze.
+- A send, or an effect with a connected sidechain, before the fader stays live,
+  and so does everything after it.
 - Clips on the Cue page of a frozen track are silent.
 - Frozen tracks stay frozen when you save and reopen the session.
 - The audio files stay in the session after unfreezing, because an older
   snapshot may need them. *Session › Clean-up › Clean-up Unused Sources*
   removes the ones nothing uses.
 
-A MIDI track without its own instrument (it sends its notes to another track)
-has no snowflake.
+There is no snowflake when there is nothing to freeze: an audio track without
+effects, or a MIDI track that sends its notes to another track.
 
 ## Loudness: the Meter tab
 

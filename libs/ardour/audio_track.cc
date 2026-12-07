@@ -103,7 +103,12 @@ AudioTrack::state (bool save_template) const
 	XMLNode& root (Track::state (save_template));
 	XMLNode* freeze_node;
 
-	if (_freeze_record.playlist) {
+	if (_frozen_until) {
+		if (!save_template) {
+			root.add_child_nocopy (*frozen_state (X_("audio-freeze")));
+		}
+	} else if (_freeze_record.playlist) {
+		/* frozen by Ardour, see unfreeze () */
 		XMLNode* inode;
 
 		freeze_node = new XMLNode (X_("freeze-info"));
@@ -138,6 +143,12 @@ AudioTrack::set_state_part_two ()
 	*/
 
 	if (pending_state == 0) {
+		return;
+	}
+
+	if ((fnode = find_named_node (*pending_state, X_("audio-freeze"))) != 0) {
+		_frozen_fingerprint = content_fingerprint ();
+		set_frozen_state (*fnode);
 		return;
 	}
 
@@ -304,130 +315,82 @@ AudioTrack::bounceable (std::shared_ptr<Processor> endpoint, bool include_endpoi
 	return true;
 }
 
+MonitorState
+AudioTrack::monitoring_state () const
+{
+	if (_frozen_until) {
+		/* there are no effects for the input */
+		return MonitoringDisk;
+	}
+	return Track::monitoring_state ();
+}
+
+uint64_t
+AudioTrack::content_fingerprint () const
+{
+	uint64_t h   = 14695981039346656037ull; /* FNV-1a */
+	auto     add = [&h] (uint64_t v) { h = (h ^ v) * 1099511628211ull; };
+
+	std::shared_ptr<Playlist> pl = _playlists[DataType::AUDIO];
+	if (!pl) {
+		return h;
+	}
+
+	std::shared_ptr<RegionList> rl = pl->region_list ();
+	for (auto const& r : *rl) {
+		/* musical time: the state remains the same when the tempo changes */
+		add (r->position ().samples ());
+		add (r->length ().samples ());
+
+		XMLTree tree;
+		tree.set_root (&r->get_state ());
+		tree.root ()->remove_property (X_("name"));
+		for (char c : tree.write_buffer ()) {
+			add ((uint8_t) c);
+		}
+	}
+
+	return h;
+}
+
+void
+AudioTrack::watch_frozen_content ()
+{
+	std::shared_ptr<Playlist> pl = _playlists[DataType::AUDIO];
+	if (pl) {
+		pl->ContentsChanged.connect_same_thread (_frozen_connections, std::bind (&AudioTrack::check_frozen_content, this));
+		pl->LayeringChanged.connect_same_thread (_frozen_connections, std::bind (&AudioTrack::check_frozen_content, this));
+	}
+}
+
+void
+AudioTrack::check_frozen_content ()
+{
+	if (!_session.loading () && !_session.deletion_in_progress ()) {
+		/* compare later, the playlist may be in the middle of an operation */
+		FrozenContentChanged (); /* EMIT SIGNAL */
+	}
+}
+
 void
 AudioTrack::freeze_me (InterThreadInfo& itt)
 {
-	vector<std::shared_ptr<Source> > srcs;
-	string new_playlist_name;
-	std::shared_ptr<Playlist> new_playlist;
-	string dir;
-	string region_name;
-
-	if ((_freeze_record.playlist = std::dynamic_pointer_cast<AudioPlaylist>(playlist())) == 0) {
-		return;
+	if (_freeze_record.state != Frozen) {
+		render_frozen (itt);
 	}
-
-	uint32_t n = 1;
-
-	while (n < (UINT_MAX-1)) {
-
-		string candidate;
-
-		candidate = string_compose ("<F%2>%1", _freeze_record.playlist->name(), n);
-
-		if (_session.playlists()->by_name (candidate) == 0) {
-			new_playlist_name = candidate;
-			break;
-		}
-
-		++n;
-
-	}
-
-	if (n == (UINT_MAX-1)) {
-	  error << string_compose (X_("There are too many frozen versions of playlist \"%1\""
-			    " to create another one"), _freeze_record.playlist->name())
-	       << endmsg;
-		return;
-	}
-
-	std::shared_ptr<Region> res;
-
-	if ((res = _session.write_one_track (*this, _session.current_start_sample(), _session.current_end_sample(),
-					true, srcs, itt, main_outs(), false, false, true, "")) == 0) {
-		return;
-	}
-
-	_freeze_record.processor_info.clear ();
-
-	{
-		PBD::RWLock::ReaderLock lm (_processor_lock);
-
-		for (ProcessorList::iterator r = _processors.begin(); r != _processors.end(); ++r) {
-
-			if (std::dynamic_pointer_cast<PeakMeter>(*r)) {
-				continue;
-			}
-
-			if (!can_freeze_processor (*r)) {
-				break;
-			}
-
-			FreezeRecordProcessorInfo* frii  = new FreezeRecordProcessorInfo ((*r)->get_state(), (*r));
-
-			frii->id = (*r)->id();
-
-			_freeze_record.processor_info.push_back (frii);
-
-			/* now deactivate the processor, */
-			if (!std::dynamic_pointer_cast<Amp>(*r) && *r != _disk_reader && *r != main_outs()) {
-				(*r)->deactivate ();
-			}
-
-			_session.set_dirty ();
-		}
-	}
-
-	new_playlist = PlaylistFactory::create (DataType::AUDIO, _session, new_playlist_name, false);
-
-	/* XXX need main outs automation state _freeze_record.pan_automation_state = _mainpanner->automation_state(); */
-
-	region_name = new_playlist_name;
-
-	/* create a new region from all filesources, keep it private */
-
-	PropertyList plist;
-
-	plist.add (Properties::start, timepos_t (0));
-	plist.add (Properties::length, srcs[0]->length());
-	plist.add (Properties::name, region_name);
-	plist.add (Properties::whole_file, true);
-
-	std::shared_ptr<Region> region (RegionFactory::create (srcs, plist, false));
-
-	new_playlist->set_orig_track_id (id());
-
-	timepos_t pos;
-
-	pos = timepos_t (_session.current_start_sample());
-
-	if (time_domain() != Temporal::AudioTime) {
-		pos = timepos_t (pos.beats());
-	}
-
-	new_playlist->add_region (region, pos);
-	new_playlist->set_frozen (true);
-	region->set_locked (true);
-
-	use_playlist (DataType::AUDIO, std::dynamic_pointer_cast<AudioPlaylist>(new_playlist));
-	_disk_writer->set_record_enabled (false);
-
-	_freeze_record.playlist->use(); // prevent deletion
-
-	/* reset stuff that has already been accounted for in the freeze process */
-
-	gain_control()->set_value (GAIN_COEFF_UNITY, Controllable::NoGroup);
-	gain_control()->set_automation_state (Off);
-
-	/* XXX need to use _main_outs _panner->set_automation_state (Off); */
-
-	_freeze_record.state = Frozen;
-	FreezeChange(); /* EMIT SIGNAL */
 }
 
 void
 AudioTrack::unfreeze ()
 {
+	if (_frozen_until) {
+		drop_frozen ();
+		return;
+	}
+
+	/* A session from Ardour: there the track uses the playlist with the rendered audio,
+	 * and the plugins were deactivated */
+
 	if (_freeze_record.playlist) {
 		use_playlist (DataType::AUDIO, _freeze_record.playlist);
 		_freeze_record.playlist->release();

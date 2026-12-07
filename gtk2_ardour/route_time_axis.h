@@ -73,6 +73,16 @@ class TimeSelection;
 class RouteGroupMenu;
 class ItemCounts;
 
+namespace ArdourCanvas {
+	class Container;
+	class Rectangle;
+	class Text;
+}
+
+namespace ArdourWaveView {
+	class WaveView;
+}
+
 class RouteTimeAxisView : public RouteUI, public StripableTimeAxisView
 {
 public:
@@ -90,6 +100,9 @@ public:
 
 	void show_selection (TimeSelection&);
 	void set_button_names ();
+
+	/** render the track and play the audio, or go back to the track itself */
+	void toggle_freeze ();
 
 	void set_samples_per_pixel (double);
 	void set_height (uint32_t h, TrackHeightMode m = OnlySelf, bool from_idle = false);
@@ -238,6 +251,8 @@ protected:
 	void timestretch (samplepos_t start, samplepos_t end);
 	void speed_changed ();
 	virtual void map_frozen ();
+	/** called before the track is rendered */
+	virtual void prepare_freeze () {}
 	void color_handler ();
 	void selected_changed ();
 	void region_view_added (RegionView*);
@@ -300,6 +315,25 @@ protected:
 	Gtk::CheckMenuItem* pan_automation_item;
 
 private:
+
+	/* a frozen track shows the waveform in place of the notes or regions */
+	void unfreeze ();
+	void frozen_content_changed ();
+	void frozen_content_changed_idle ();
+	bool stop_transport_for_freeze ();
+	void position_frozen_view ();
+	void drop_frozen_view ();
+	bool frozen_view_event (GdkEvent*);
+
+	ArdourWidgets::ArdourButton            _freeze_button;
+	ArdourCanvas::Container*               _frozen_group = nullptr;
+	ArdourCanvas::Rectangle*               _frozen_bg    = nullptr;
+	ArdourCanvas::Rectangle*               _frozen_frame = nullptr;
+	ArdourCanvas::Text*                    _frozen_text  = nullptr;
+	std::vector<ArdourWaveView::WaveView*> _frozen_waves;
+	Gtk::Menu*                             _frozen_menu  = nullptr;
+	sigc::connection                       _frozen_idle;
+	PBD::ID                                _frozen_shown; ///< playlist
 
 	void remove_child (std::shared_ptr<TimeAxisView>);
 	void update_playlist_tip ();

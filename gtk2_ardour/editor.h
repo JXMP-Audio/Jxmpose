@@ -2002,11 +2002,7 @@ private:
 	/* freeze operations */
 
 	ARDOUR::InterThreadInfo freeze_status;
-	static void* _freeze_thread (void*);
-	void* freeze_thread ();
 
-	void freeze_route ();
-	void unfreeze_route ();
 
 	/* duplication */
 
