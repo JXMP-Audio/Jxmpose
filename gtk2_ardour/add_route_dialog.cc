@@ -133,17 +133,6 @@ AddRouteDialog::AddRouteDialog ()
 		     "\n" + _("The track(s) will be added at the location specified by \"Position\"")
 		     );
 
-		builtin_types.emplace_back(_("Sampler Tracks"), std::string () +
-		     _("Use these settings to create one or more sampler tracks.") + "\n\n" +
-		     _("Drop a sound on a sampler track and play it from the keyboard. "
-		       "The sampler plays it at the pitch of each key, or cuts a loop into its hits and gives every hit its own key.") + "\n\n" +
-		     _("You may select:") + "\n" +
-		     "* " + _("The number of tracks to add") + "\n" +
-		     "* " + _("A name for the track(s)") + "\n" +
-		     "* " + _("A group which the track(s) will be assigned to") + "\n" +
-		     "\n" + _("The track(s) will be added at the location specified by \"Position\"")
-		     );
-
 		builtin_types.emplace_back(_("Chord Tracks"), std::string () +
 		     _("Use these settings to create one or more chord tracks.") + "\n\n" +
 		     _("A chord track holds chords instead of notes: draw a region, click it and build the chords in the chord editor below. "
@@ -591,8 +580,8 @@ AddRouteDialog::instrument_changed ()
 	if (name_edited_by_user) {
 		return;
 	}
-	if (type_wanted () == ChordTrack || type_wanted () == SamplerTrack) {
-		return; /* these keep their name */
+	if (type_wanted () == ChordTrack) {
+		return; /* chord tracks keep their name "Chords" */
 	}
 	std::string n = instrument_combo.selected_instrument_name ();
 	name_template_entry.set_text (n.empty () ? _("MIDI") : n);
@@ -739,8 +728,6 @@ AddRouteDialog::type_wanted()
 		return MidiBus;
 	} else if (str == _("MIDI Tracks")) {
 		return MidiTrack;
-	} else if (str == _("Sampler Tracks")) {
-		return SamplerTrack;
 	} else if (str == _("Chord Tracks")) {
 		return ChordTrack;
 	} else if (str == _("Audio Tracks")) {
@@ -763,8 +750,6 @@ AddRouteDialog::type_wanted_to_localized_string (AddRouteDialog::TypeWanted type
 			return _("MIDI Busses");
 		case MidiTrack:
 			return _("MIDI Tracks");
-		case SamplerTrack:
-			return _("Sampler Tracks");
 		case ChordTrack:
 			return _("Chord Tracks");
 		case AudioTrack:
@@ -793,9 +778,6 @@ AddRouteDialog::maybe_update_name_template_entry ()
 	case MidiTrack:
 		/* set name of instrument or _("MIDI") */
 		instrument_changed ();
-		break;
-	case SamplerTrack:
-		name_template_entry.set_text (_("Sampler"));
 		break;
 	case ChordTrack:
 		name_template_entry.set_text (_("Chords"));
@@ -842,7 +824,6 @@ AddRouteDialog::track_type_chosen ()
 		insert_at_combo.set_sensitive (true);
 
 		break;
-	case SamplerTrack:
 	case ChordTrack:
 	case MidiTrack:
 
@@ -852,8 +833,8 @@ AddRouteDialog::track_type_chosen ()
 		mode_label.set_sensitive (false);
 		mode_combo.set_sensitive (false);
 
-		instrument_label.set_sensitive (type_wanted () != SamplerTrack);
-		instrument_combo.set_sensitive (type_wanted () != SamplerTrack);
+		instrument_label.set_sensitive (true);
+		instrument_combo.set_sensitive (true);
 
 		group_label.set_sensitive (true);
 		route_group_combo.set_sensitive (true);
@@ -1047,7 +1028,6 @@ AddRouteDialog::channels ()
 		break;
 
 	case MidiBus:
-	case SamplerTrack:
 	case ChordTrack:
 	case MidiTrack:
 		ret.set (DataType::AUDIO, 0);

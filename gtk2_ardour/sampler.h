@@ -18,8 +18,8 @@
 
 #pragma once
 
-/* Sampler tracks: MIDI tracks with the JX-SMP sampler as their instrument. A sound file or an audio region that is
- * dropped on one is loaded into the sampler. */
+/* Loading sounds into the JX-SMP sampler: a sound file or an audio region that is dropped on its window, or on a MIDI
+ * track that has it as the instrument. */
 
 #include <memory>
 #include <string>
@@ -34,9 +34,6 @@ namespace ARDOUR {
 }
 
 namespace Sampler {
-
-/** The sampler plugin, to create tracks with (null: the bundled plugins are missing) */
-ARDOUR::PluginInfoPtr plugin_info ();
 
 bool is_sampler (std::shared_ptr<ARDOUR::Plugin>);
 

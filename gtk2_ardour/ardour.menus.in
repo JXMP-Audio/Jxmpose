@@ -396,7 +396,6 @@
 #endif
         <menuitem action='pitch-shift-region'/>
         <menuitem action='edit-region-notes'/>
-        <menuitem action='sampler-track-from-region'/>
         <menuitem action='split-region-at-transients'/>
         <menuitem action='split-multichannel-region'/>
         <menuitem action='close-region-gaps'/>
@@ -936,7 +935,6 @@
       <menuitem action='uncombine-regions'/>
       <menuitem action='pitch-shift-region'/>
       <menuitem action='edit-region-notes'/>
-      <menuitem action='sampler-track-from-region'/>
       <menuitem action='split-region'/>
       <menuitem action='split-region-at-transients'/>
       <menuitem action='split-multichannel-region'/>

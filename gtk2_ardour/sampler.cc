@@ -33,7 +33,6 @@
 #include "ardour/automation_control.h"
 #include "ardour/lv2_plugin.h"
 #include "ardour/plugin_insert.h"
-#include "ardour/plugin_manager.h"
 #include "ardour/route.h"
 #include "ardour/session.h"
 #include "ardour/utils.h"
@@ -47,17 +46,6 @@ using namespace PBD;
 using std::string;
 
 static const char* const sampler_uri = "urn:jxmp:jx-smp";
-
-PluginInfoPtr
-Sampler::plugin_info ()
-{
-	for (auto const& i : PluginManager::instance ().lv2_plugin_info ()) {
-		if (i->unique_id == sampler_uri) {
-			return i;
-		}
-	}
-	return PluginInfoPtr ();
-}
 
 bool
 Sampler::is_sampler (std::shared_ptr<Plugin> p)

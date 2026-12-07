@@ -73,7 +73,6 @@ public:
 		MidiBus,
 		VCAMaster,
 		FoldbackBus,
-		SamplerTrack, ///< a MIDI track with the JX-SMP sampler
 		ChordTrack, ///< a MIDI track playing chord events (ChordGenerator)
 	};
 	TypeWanted type_wanted ();

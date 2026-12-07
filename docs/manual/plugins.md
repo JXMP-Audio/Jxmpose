@@ -212,10 +212,9 @@ Eight loop slots for live looping, up to 30 seconds per loop.
 Plays one sound file from MIDI notes: drum hits, one-shots, simple
 instruments, or a loop cut into its hits.
 
-**The quick way:** *Add Track › Sampler Tracks*, then drop a sound file on the
-track (or on the sampler's window, or click **LOAD**) and play it from the
-keyboard. To play something you recorded, right-click its region and choose
-*Edit › Sampler Track from Region*. The sound is saved with the session.
+Put it on a MIDI track as the instrument, drop a sound file (WAV, FLAC …) on
+its window or on the track, or click **LOAD**, and play it from the keyboard.
+The sound is saved with the session.
 
 Drag the two handles in the waveform to choose the part that is played.
 

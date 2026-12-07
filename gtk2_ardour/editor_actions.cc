@@ -34,7 +34,6 @@
 #include "gtkmm2ext/bindings.h"
 #include "gtkmm2ext/utils.h"
 
-#include "ardour/audioregion.h"
 #include "ardour/filesystem_paths.h"
 #include "ardour/profile.h"
 #include "ardour/session.h"
@@ -1375,16 +1374,6 @@ Editor::register_region_actions ()
 	register_region_action (_region_actions, RegionActionTarget (SelectedRegions|EnteredRegions), "pitch-shift-region", _("Pitch Shift..."), sigc::mem_fun (*this, &Editor::pitch_shift_region));
 
 	/* Per-note pitch editing of the selected audio region */
-	register_region_action (_region_actions, RegionActionTarget (SelectedRegions|EnteredRegions), "sampler-track-from-region", _("Sampler Track from Region"), [this] () {
-		RegionSelection const rs = get_regions_from_selection_and_entered ();
-		for (auto const& rv : rs) {
-			std::shared_ptr<AudioRegion> ar = std::dynamic_pointer_cast<AudioRegion> (rv->region ());
-			if (ar) {
-				ARDOUR_UI::instance ()->add_sampler_track (ar);
-				break;
-			}
-		}
-	});
 	register_region_action (_region_actions, RegionActionTarget (SelectedRegions|EnteredRegions), "edit-region-notes", _("Edit Notes..."), [this] () { NoteEditorWindow::open (get_regions_from_selection_and_entered ()); });
 
 	/* Open the transpose dialogue for any selected MIDI regions */

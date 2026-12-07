@@ -544,7 +544,7 @@ Editor::drop_paths_part_two (const vector<string>& paths, timepos_t const & p, d
 
 		std::shared_ptr<PluginInsert> sampler = Sampler::of_route (tv->track ());
 		if (sampler && !audio_paths.empty ()) {
-			/* a sampler track plays the sound instead of showing it */
+			/* the track's instrument is JX-SMP: it plays the sound */
 			Sampler::load (sampler, audio_paths.front ());
 			audio_paths.clear ();
 		}

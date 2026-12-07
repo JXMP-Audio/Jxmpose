@@ -246,7 +246,6 @@ setup_gtk_ardour_enums ()
 
 	REGISTER_CLASS_ENUM (AddRouteDialog, AudioTrack);
 	REGISTER_CLASS_ENUM (AddRouteDialog, MidiTrack);
-	REGISTER_CLASS_ENUM (AddRouteDialog, SamplerTrack);
 	REGISTER_CLASS_ENUM (AddRouteDialog, ChordTrack);
 	REGISTER_CLASS_ENUM (AddRouteDialog, AudioBus);
 	REGISTER_CLASS_ENUM (AddRouteDialog, MidiBus);
