@@ -32,6 +32,10 @@
 
 #include "vocal_align.h"
 
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
 using std::vector;
 
 namespace VocalAlign {
@@ -220,7 +224,7 @@ follow (Features const& a, Features const& b, int n, int L, vector<float>& lag, 
 {
 	const int      W    = 2 * L + 1;
 	const float    step = 0.35f; ///< a change of the lag
-	const float    far  = 0.1f;  ///< a word close by rather than the same sound further away
+	const float    away = 0.1f;  ///< a word close by rather than the same sound further away
 	vector<float>  cost (W), next (W);
 	vector<int8_t> from ((size_t) n * W);
 	for (int i = 0; i < n; ++i) {
@@ -238,7 +242,7 @@ follow (Features const& a, Features const& b, int n, int L, vector<float>& lag, 
 				best = cost[l + 1] + step;
 				d    = 1;
 			}
-			next[l]                  = best + distance (a, i, b, i + l - L) + far * std::abs (l - L) / L;
+			next[l]                  = best + distance (a, i, b, i + l - L) + away * std::abs (l - L) / L;
 			from[(size_t) i * W + l] = d;
 		}
 		/* (the sum of a long song would lose its small digits) */
