@@ -31,6 +31,14 @@ Click **Start**. If the window says the engine is running you are ready.
 4. Save often: `Ctrl+S`. *Session › Snapshot* (`Ctrl+Shift+S`) keeps a copy
    of the current state you can go back to.
 
+**Wrong folder or name?** Click **Save As** (the folder button at the left end
+of the toolbar, or *Session › Save As…*), choose the folder and the name, and
+click *Move*. The whole project with its recordings and snapshots moves there
+and opens again. Tick *Keep the original too* to make a copy instead. To
+another disk it is copied first (a window shows how many % are done), and the
+old folder then goes to the trash. Don't move the folder by hand: plugins such
+as JX-SMP would lose their sounds.
+
 To open a project later: *Session › Open* (`Ctrl+O`) or *Session › Recent*
 (`Ctrl+Shift+O`).
 

@@ -9,10 +9,10 @@
       <separator/>
 
       <menuitem action='Save'/>
+      <menuitem action='SaveAs'/>
       <menuitem action='Rename'/>
       <menuitem action='SnapshotStay'/>
       <menuitem action='SnapshotSwitch'/>
-      <menuitem action='SaveAs'/>
 
 #if defined(MIXBUS) || defined(LIVETRAX)
       <separator/>

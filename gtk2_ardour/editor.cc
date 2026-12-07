@@ -2981,6 +2981,26 @@ Editor::setup_toolbar ()
 	ebox_vpacker.pack_start(*spacer, false, false);
 	ebox_vpacker.show();
 
+	HBox* history_box = manage (new HBox);
+	history_box->set_spacing (2);
+	history_box->set_border_width (spc);
+
+	auto setup_history_button = [&] (ArdourButton& b, ArdourIcon::Icon icon, RefPtr<Action> a, string const& tip) {
+		b.set_name ("mouse mode button");
+		b.set_elements (ArdourButton::Element (ArdourButton::Edge | ArdourButton::Body | ArdourButton::VectorIcon));
+		b.set_icon (icon);
+		b.set_related_action (a);
+		set_tooltip (b, tip);
+		mouse_mode_size_group->add_widget (b);
+		history_box->pack_start (b, false, false);
+	};
+
+	setup_history_button (_save_as_button, ArdourIcon::SaveAs, ActionManager::get_action (X_("Main"), X_("SaveAs")), _("Save As: move the session to another folder, or make a copy"));
+	setup_history_button (_undo_button, ArdourIcon::Undo, undo_action, _("Undo"));
+	setup_history_button (_redo_button, ArdourIcon::Redo, redo_action, _("Redo"));
+
+	toolbar_hbox.pack_start (*history_box, false, false);
+	toolbar_hbox.pack_start (*(manage (new ArdourVSpacer ())), false, false, 3);
 	toolbar_hbox.pack_start (*mode_box, false, false);
 	toolbar_hbox.pack_start (*(manage (new ArdourVSpacer ())), false, false, 3);
 	toolbar_hbox.pack_start (snap_box, false, false);
@@ -2999,6 +3019,7 @@ Editor::setup_toolbar ()
 	_draw_box_spacer.set_no_show_all ();
 	_grid_box_spacer.set_no_show_all ();
 
+	studio_segment (*history_box);
 	studio_segment (*mouse_mode_hbox);
 	studio_segment (snap_box);
 	studio_segment (*nudge_box);

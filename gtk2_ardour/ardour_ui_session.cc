@@ -36,6 +36,8 @@
 #include "gtk2ardour-version.h"
 #endif
 
+#include <thread>
+
 #include <glibmm/error.h>
 
 #include <ytkmm/progressbar.h>
@@ -55,6 +57,7 @@
 #include "ardour/filename_extensions.h"
 #include "ardour/plugin_manager.h"
 #include "ardour/profile.h"
+#include "ardour/recent_sessions.h"
 #include "ardour/session.h"
 #include "ardour/session_utils.h"
 #include "ardour/session_state_utils.h"
@@ -69,7 +72,9 @@
 #include "opts.h"
 #include "plugin_scan_dialog.h"
 #include "public_editor.h"
+#include "interthread_progress_window.h"
 #include "save_as_dialog.h"
+#include "session_move.h"
 #include "session_dialog.h"
 #include "session_archive_dialog.h"
 #include "timers.h"
@@ -939,25 +944,6 @@ ARDOUR_UI::rename_session (bool for_unnamed)
 	}
 }
 
-bool
-ARDOUR_UI::save_as_progress_update (float fraction, int64_t cnt, int64_t total, Gtk::Label* label, Gtk::ProgressBar* bar)
-{
-	char buf[256];
-
-	snprintf (buf, sizeof (buf), _("Copied %" PRId64 " of %" PRId64), cnt, total);
-
-	label->set_text (buf);
-	bar->set_fraction (fraction);
-
-	/* process events, redraws, etc. */
-
-	while (gtk_events_pending()) {
-		gtk_main_iteration ();
-	}
-
-	return true; /* continue with save-as */
-}
-
 void
 ARDOUR_UI::save_session_as ()
 {
@@ -965,112 +951,103 @@ ARDOUR_UI::save_session_as ()
 		return;
 	}
 
-	if (_session->unnamed()) {
-		save_state ("", false);
+	if (_session->actively_recording ()) {
+		ArdourMessageDialog msg (_main_window, _("Stop recording first."));
+		msg.set_title (_("Save As"));
+		msg.run ();
 		return;
 	}
 
-	if (_session->dirty()) {
-		vector<string> actions;
-		actions.push_back (_("Abort save-as"));
-		actions.push_back (_("Don't save now, just save-as"));
-		actions.push_back (_("Save it first"));
-		switch (ask_about_saving_session(actions)) {
-			case -1:
-				return;
-				break;
-			case 1:
-				if (save_state_canfail ("")) {
-					ArdourMessageDialog msg (_main_window,
-							string_compose (_("\
-%1 was unable to save your session.\n\n\
-If you still wish to proceed, please use the\n\n\
-\"Don't save now\" option."), PROGRAM_NAME));
-					msg.run ();
-					return;
-				}
-				[[fallthrough]];
-			case 0:
-				_session->remove_pending_capture_state ();
-				break;
-		}
+	SessionMove m;
+
+	m.from = _session->path ();
+	while (m.from.size () > 1 && G_IS_DIR_SEPARATOR (m.from.back ())) {
+		m.from.erase (m.from.size () - 1);
 	}
+	m.old_name = _session->name ();
 
-	if (!save_as_dialog) {
-		save_as_dialog = new SaveAsDialog;
-	}
-
-	save_as_dialog->set_name (_session->name());
-
-	int response = save_as_dialog->run ();
-
-	save_as_dialog->hide ();
-
-	switch (response) {
-		case Gtk::RESPONSE_OK:
-			break;
-		default:
+	{
+		SaveAsDialog d (m.from, m.old_name);
+		d.set_transient_for (_main_window);
+		d.set_position (Gtk::WIN_POS_CENTER_ON_PARENT);
+		if (d.run () != Gtk::RESPONSE_OK) {
 			return;
+		}
+		m.to       = d.new_folder ();
+		m.new_name = d.new_name ();
+		m.copy     = d.copy ();
 	}
 
-
-	Session::SaveAs sa;
-
-	sa.new_parent_folder = save_as_dialog->new_parent_folder ();
-	sa.new_name = save_as_dialog->new_name ();
-	sa.switch_to = save_as_dialog->switch_to();
-	sa.copy_media = save_as_dialog->copy_media();
-	sa.copy_external = save_as_dialog->copy_external();
-	sa.include_media = save_as_dialog->include_media ();
-
-	/* Only bother with a progress dialog if we're going to copy
-	   media into the save-as target. Without that choice, this
-	   will be very fast because we're only talking about a few kB's to
-	   perhaps a couple of MB's of data.
-	*/
-
-	ArdourDialog progress_dialog (_("Save As"), true);
-	ScopedConnection c;
-
-	if (sa.include_media && sa.copy_media) {
-
-		Gtk::Label* label = manage (new Gtk::Label());
-		Gtk::ProgressBar* progress_bar = manage (new Gtk::ProgressBar ());
-
-		progress_dialog.get_vbox()->pack_start (*label);
-		progress_dialog.get_vbox()->pack_start (*progress_bar);
-		label->show ();
-		progress_bar->show ();
-
-		/* this signal will be emitted from within this, the calling thread,
-		 * after every file is copied. It provides information on percentage
-		 * complete (in terms of total data to copy), the number of files
-		 * copied so far, and the total number to copy.
-		 */
-
-		sa.Progress.connect_same_thread (c, std::bind (&ARDOUR_UI::save_as_progress_update, this, _1, _2, _3, label, progress_bar));
-
-		progress_dialog.show_all ();
-		progress_dialog.present ();
+	/* it has a name now, do not ask for it */
+	const bool was_unnamed = _session->unnamed ();
+	if (was_unnamed) {
+		_session->end_unnamed_status ();
 	}
 
-	if (_session->save_as (sa)) {
-		/* ERROR MESSAGE */
-		ArdourMessageDialog msg (string_compose (_("Save As failed: %1"), sa.failure_message));
+	if (_session->dirty () || was_unnamed) {
+		save_state ("");
+	}
+
+	if (_session->dirty ()) {
+		ArdourMessageDialog msg (_main_window, string_compose (_("%1 was unable to save your session, so it stays where it is."), PROGRAM_NAME));
+		msg.set_title (_("Save As"));
 		msg.run ();
+		return;
 	}
 
-	/* the logic here may seem odd: why isn't the condition sa.switch_to ?
-	 * the trick is this: if the new session was copy with media included,
-	 * then Session::save_as() will have already done a neat trick to avoid
-	 * us having to unload and load the new state. But if the media was not
-	 * included, then this is required (it avoids us having to otherwise
-	 * drop all references to media (sources).
-	 */
+	m.snapshot = _session->snap_name ();
+	string const old_snapshot = m.snapshot;
 
-	if (!sa.include_media && sa.switch_to) {
-		unload_session (false);
-		load_session (sa.final_session_folder_name, sa.new_name);
+	/* no file may be open and no plugin may know the old place */
+	if (unload_session (false) != 0) {
+		return;
+	}
+
+	std::thread worker (&SessionMove::run, &m);
+
+	for (int i = 0; i < 30 && !m.itt.done; ++i) {
+		Glib::usleep (10000);
+	}
+
+	if (!m.itt.done) {
+		/* another disk */
+		InterthreadProgressWindow ipw (&m.itt, m.copy ? _("Copying the session") : _("Moving the session"), _("Cancel"));
+		ipw.set_size_request (380, -1);
+		while (!m.itt.done) {
+			gtk_main_iteration ();
+		}
+		ipw.hide ();
+	}
+
+	worker.join ();
+
+	if (!m.ok) {
+		if (!m.error.empty ()) {
+			ArdourMessageDialog msg (_main_window, string_compose (_("Save As failed, the session stays where it was: %1"), m.error));
+			msg.set_title (_("Save As"));
+			msg.run ();
+		}
+		load_session (m.from, old_snapshot);
+		return;
+	}
+
+	if (!m.error.empty ()) {
+		error << string_compose (_("Save As: %1"), m.error) << endmsg;
+	}
+
+	if (!m.copy) {
+		remove_recent_sessions (m.from);
+	}
+
+	load_session (m.to, m.snapshot);
+
+	if (!m.copy && m.original) {
+		/* it was copied to another disk; only let go of the old one when the new one works */
+		if (!_session || !SessionMove::trash (m.from)) {
+			ArdourMessageDialog msg (_main_window, string_compose (_("The session is now in %1\n\nThe old folder is still there, you can delete it yourself: %2"), m.to, m.from));
+			msg.set_title (_("Save As"));
+			msg.run ();
+		}
 	}
 }
 

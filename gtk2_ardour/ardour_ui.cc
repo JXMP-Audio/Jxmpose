@@ -177,7 +177,6 @@
 #include "route_time_axis.h"
 #include "route_params_ui.h"
 #include "rta_window.h"
-#include "save_as_dialog.h"
 #include "save_template_dialog.h"
 #include "script_selector.h"
 #include "session_archive_dialog.h"
@@ -308,7 +307,6 @@ ARDOUR_UI::ARDOUR_UI (int *argcp, char **argvp[], const char* localedir)
 	, _numpad_locate_happening (false)
 	, _session_is_new (false)
 	, last_key_press_time (0)
-	, save_as_dialog (0)
 	, meterbridge (0)
 	, rc_option_editor (0)
 	, speaker_config_window (X_("speaker-config"), _("Speaker Configuration"))
@@ -861,7 +859,6 @@ ARDOUR_UI::~ARDOUR_UI ()
 		delete secondary_clock; secondary_clock = 0;
 		delete _process_thread; _process_thread = 0;
 		delete meterbridge; meterbridge = 0;
-		delete save_as_dialog; save_as_dialog = 0;
 		delete duplicate_routes_dialog; duplicate_routes_dialog = 0;
 		delete trigger_page; trigger_page = 0;
 		delete recorder; recorder = 0;

@@ -27,7 +27,7 @@ single key (no Ctrl or Alt needed), and the toolbar shows which is active.
 | Split at the mouse or playhead | `S` (or the Cut tool `C`) |
 | Trim the start / end to the mouse | `J` / `K` |
 | Delete | `Delete` (`Backspace` too) |
-| Undo / redo | `Ctrl+Z` / `Ctrl+R` (also `Ctrl+Y`) |
+| Undo / redo | the arrows at the left end of the toolbar, or `Ctrl+Z` / `Ctrl+R` (also `Ctrl+Y`) |
 | Hear just the selected region | `H` |
 | Choose the best parts of several takes | `Shift+T`, then drag over them ([how](recording.md#several-takes-one-good-performance)) |
 | Make doubles and harmonies sing exactly with the lead | select them all, *Region › Edit › Line Up Vocals* ([how](#doubles-and-harmonies-in-time-with-the-lead)) |

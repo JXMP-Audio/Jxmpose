@@ -153,7 +153,6 @@ class Mixer_UI;
 class PublicEditor;
 class RecorderUI;
 class TriggerPage;
-class SaveAsDialog;
 class SaveTemplateDialog;
 class SessionDialog;
 class SessionOptionEditorWindow;
@@ -658,9 +657,7 @@ private:
 
 	void quick_snapshot_session (bool switch_to_it);  //does not prompt for name, just makes a timestamped file
 
-	SaveAsDialog* save_as_dialog;
 
-	bool save_as_progress_update (float fraction, int64_t cnt, int64_t total, Gtk::Label* label, Gtk::ProgressBar* bar);
 	void save_session_as ();
 	void archive_session ();
 	void rename_session (bool for_unnamed);

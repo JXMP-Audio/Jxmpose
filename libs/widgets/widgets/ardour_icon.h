@@ -93,6 +93,9 @@ namespace ArdourWidgets { namespace ArdourIcon {
 		Drum,
 		CuesNTriggers,
 		Snowflake,
+		Undo,
+		Redo,
+		SaveAs,
 		NoIcon //< Last
 	};
 

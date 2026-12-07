@@ -18,7 +18,7 @@
 
 - **Menu bar** — every command is somewhere here; the shortcut is printed
   next to it.
-- **Toolbar** — the edit tools (see [Tools](editing.md#tools)), *Snap* on/off and the
+- **Toolbar** — Save As, undo and redo, the edit tools (see [Tools](editing.md#tools)), *Snap* on/off and the
   grid (Bar, 1/4 note …), zoom buttons.
 - **Info line** — shows the selected region; click a value (start, length …)
   to type a new one.

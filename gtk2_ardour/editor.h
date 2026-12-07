@@ -1807,6 +1807,9 @@ private:
 	void marker_click_behavior_chosen (Editing::MarkerClickBehavior);
 	void marker_click_behavior_selection_done (Editing::MarkerClickBehavior);
 
+	ArdourWidgets::ArdourButton _save_as_button;
+	ArdourWidgets::ArdourButton _undo_button;
+	ArdourWidgets::ArdourButton _redo_button;
 	Gtk::HBox _track_box;
 
 	Gtk::HBox _zoom_box;

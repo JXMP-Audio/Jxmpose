@@ -1781,6 +1781,64 @@ icon_snowflake (cairo_t* cr, const int width, const int height, const uint32_t f
 	cairo_stroke (cr);
 }
 
+/** an arrow that goes back (undo) or, mirrored, forward (redo) */
+static void
+icon_undo (cairo_t* cr, const int width, const int height, const uint32_t fg_color, bool redo)
+{
+	const double r = std::min (width, height) * .3;
+
+	cairo_save (cr);
+	cairo_translate (cr, width * .5, height * .5);
+	cairo_scale (cr, redo ? -1 : 1, 1);
+
+	cairo_move_to (cr, -.45 * r, -1.05 * r);
+	cairo_line_to (cr, -r, -.45 * r);
+	cairo_line_to (cr, -.45 * r, .15 * r);
+
+	cairo_move_to (cr, -r, -.45 * r);
+	cairo_line_to (cr, .3 * r, -.45 * r);
+	cairo_arc (cr, .3 * r, .2 * r, .65 * r, -.5 * M_PI, .5 * M_PI);
+	cairo_line_to (cr, -.4 * r, .85 * r);
+	cairo_restore (cr);
+
+	Gtkmm2ext::set_source_rgba (cr, fg_color);
+	cairo_set_line_cap (cr, CAIRO_LINE_CAP_ROUND);
+	cairo_set_line_join (cr, CAIRO_LINE_JOIN_ROUND);
+	cairo_set_line_width (cr, std::max (1.2, r * .24));
+	cairo_stroke (cr);
+}
+
+/** a folder with an arrow into it */
+static void
+icon_save_as (cairo_t* cr, const int width, const int height, const uint32_t fg_color)
+{
+	const double r = std::min (width, height) * .33;
+
+	cairo_save (cr);
+	cairo_translate (cr, width * .5, height * .5);
+
+	cairo_move_to (cr, -r, .8 * r);
+	cairo_line_to (cr, -r, -.8 * r);
+	cairo_line_to (cr, -.3 * r, -.8 * r);
+	cairo_line_to (cr, -.05 * r, -.5 * r);
+	cairo_line_to (cr, r, -.5 * r);
+	cairo_line_to (cr, r, .8 * r);
+	cairo_close_path (cr);
+
+	cairo_move_to (cr, -.5 * r, .15 * r);
+	cairo_line_to (cr, .45 * r, .15 * r);
+	cairo_move_to (cr, .1 * r, -.2 * r);
+	cairo_line_to (cr, .45 * r, .15 * r);
+	cairo_line_to (cr, .1 * r, .5 * r);
+	cairo_restore (cr);
+
+	Gtkmm2ext::set_source_rgba (cr, fg_color);
+	cairo_set_line_cap (cr, CAIRO_LINE_CAP_ROUND);
+	cairo_set_line_join (cr, CAIRO_LINE_JOIN_ROUND);
+	cairo_set_line_width (cr, std::max (1., r * .18));
+	cairo_stroke (cr);
+}
+
 static void
 icon_mixer (cairo_t* cr, const int width, const int height, const uint32_t fg_color)
 {
@@ -2315,6 +2373,15 @@ ArdourWidgets::ArdourIcon::render (cairo_t*                                   cr
 			break;
 		case Snowflake:
 			icon_snowflake (cr, width, height, fg_color);
+			break;
+		case Undo:
+			icon_undo (cr, width, height, fg_color, false);
+			break;
+		case Redo:
+			icon_undo (cr, width, height, fg_color, true);
+			break;
+		case SaveAs:
+			icon_save_as (cr, width, height, fg_color);
 			break;
 		case Mixer:
 			icon_mixer (cr, width, height, fg_color);

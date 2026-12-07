@@ -17,9 +17,21 @@
  * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
  */
 
+#ifdef WAF_BUILD
+#include "gtk2ardour-config.h"
+#endif
+
+#include <glibmm/fileutils.h>
+#include <glibmm/miscutils.h>
+
 #include <ytkmm/stock.h>
+#include <ytkmm/table.h>
+
+#include "pbd/compose.h"
+#include "pbd/file_utils.h"
 
 #include "ardour/session.h"
+#include "ardour/utils.h"
 
 #include "gtkmm2ext/utils.h"
 
@@ -31,146 +43,99 @@ using namespace std;
 using namespace Gtk;
 using namespace ARDOUR;
 
-SaveAsDialog::SaveAsDialog ()
-	: ArdourDialog (_("Save As"))
-	, switch_to_button (_("Switch to newly-saved version"))
-	, copy_media_button (_("Copy media to new session"))
-	, copy_external_button (_("Copy external media into new session"))
-	, no_include_media_button (_("Newly-saved session should be empty"))
+SaveAsDialog::SaveAsDialog (string const& session_folder, string const& name)
+	: ArdourDialog (_("Save As"), true)
+	, _copy (_("Keep the original too (make a copy)"))
+	, _ok (0)
+	, _old_folder (session_folder)
 {
-	VBox* vbox = get_vbox();
+	set_border_width (12);
+	get_vbox ()->set_spacing (10);
 
-	vbox->set_spacing (6);
+	Table* t = manage (new Table (2, 2));
+	t->set_spacings (8);
+	t->attach (*manage (new Label (_("Name"), ALIGN_START)), 0, 1, 0, 1, FILL, FILL);
+	t->attach (_name, 1, 2, 0, 1);
+	t->attach (*manage (new Label (_("Folder"), ALIGN_START)), 0, 1, 1, 2, FILL, FILL);
+	t->attach (_parent, 1, 2, 1, 2);
+	get_vbox ()->pack_start (*t, false, false);
+	get_vbox ()->pack_start (_copy, false, false);
 
-	HBox* hbox;
-	Label* label;
+	_info.set_alignment (0, 0);
+	_info.set_line_wrap ();
+	_info.set_size_request (460, 50);
+	get_vbox ()->pack_start (_info, false, false);
 
-	hbox = manage (new HBox);
-	hbox->set_spacing (6);
-	label = manage (new Label (_("Save as session name")));
-	hbox->pack_start (*label, false, false);
-	hbox->pack_start (new_name_entry, true, true);
-	vbox->pack_start (*hbox, false, false);
+	Gtkmm2ext::add_volume_shortcuts (_parent);
+	_parent.set_action (FILE_CHOOSER_ACTION_SELECT_FOLDER);
+	_parent.set_title (_("Folder for the session"));
+	_parent.set_current_folder (Glib::path_get_dirname (_old_folder));
 
-	hbox = manage (new HBox);
-	hbox->set_spacing (6);
-	label = manage (new Label (_("Parent directory/folder")));
-	hbox->pack_start (*label, false, false);
-	hbox->pack_start (new_parent_folder_selector, true, true);
-	vbox->pack_start (*hbox, false, false);
-
-	vbox->pack_start (switch_to_button, false, false);
-
-	VBox* sub_vbox = manage (new VBox);
-	HBox* sub_hbox = manage (new HBox);
-	HBox* empty = manage (new HBox);
-
-	sub_vbox->pack_start (copy_media_button, false, false);
-	sub_vbox->pack_start (copy_external_button, false, false);
-
-	/* indent the two media-related buttons by some amount */
-	sub_hbox->set_spacing (24);
-	sub_hbox->pack_start (*empty, false, false);
-	sub_hbox->pack_start (*sub_vbox, false, false);
-
-	vbox->pack_start (no_include_media_button, false, false);
-	vbox->pack_start (*sub_hbox, false, false);
-
-	switch_to_button.set_active (true);
-	copy_media_button.set_active (true);
-
-	vbox->show_all ();
+	_name.set_text (name);
+	_name.set_activates_default ();
 
 	add_button (Stock::CANCEL, RESPONSE_CANCEL);
-	add_button (Stock::OK, RESPONSE_OK);
+	_ok = add_button (_("Move"), RESPONSE_OK);
+	set_default_response (RESPONSE_OK);
 
-	no_include_media_button.signal_toggled ().connect (sigc::mem_fun (*this, &SaveAsDialog::no_include_toggled));
+	_name.signal_changed ().connect (sigc::mem_fun (*this, &SaveAsDialog::changed));
+	_parent.signal_selection_changed ().connect (sigc::mem_fun (*this, &SaveAsDialog::changed));
+	_copy.signal_toggled ().connect (sigc::mem_fun (*this, &SaveAsDialog::changed));
 
-	Gtkmm2ext::add_volume_shortcuts (new_parent_folder_selector);
-	new_parent_folder_selector.set_action (FILE_CHOOSER_ACTION_SELECT_FOLDER);
-	new_parent_folder_selector.set_current_folder (Config->get_default_session_parent_dir ());
-
-	new_name_entry.signal_changed().connect (sigc::mem_fun (*this, &SaveAsDialog::name_entry_changed));
-	new_parent_folder_selector.signal_selection_changed().connect (sigc::mem_fun (*this, &SaveAsDialog::name_entry_changed));
-	set_response_sensitive (RESPONSE_OK, false);
-}
-
-void
-SaveAsDialog::no_include_toggled ()
-{
-	if (no_include_media_button.get_active()) {
-		copy_media_button.set_sensitive (false);
-		copy_external_button.set_sensitive (false);
-	} else {
-		copy_media_button.set_sensitive (true);
-		copy_external_button.set_sensitive (true);
-	}
-}
-
-void
-SaveAsDialog::name_entry_changed ()
-{
-	if (new_name_entry.get_text().empty()) {
-		set_response_sensitive (RESPONSE_OK, false);
-		return;
-	}
-
-	std::string dir = Glib::build_filename (new_parent_folder(), new_name_entry.get_text());
-
-	if (Glib::file_test (dir, Glib::FILE_TEST_EXISTS)) {
-		set_response_sensitive (RESPONSE_OK, false);
-		return;
-	}
-
-	set_response_sensitive (RESPONSE_OK);
-}
-
-string
-SaveAsDialog::new_parent_folder () const
-{
-	return new_parent_folder_selector.get_filename ();
+	get_vbox ()->show_all ();
+	changed ();
 }
 
 string
 SaveAsDialog::new_name () const
 {
-	return new_name_entry.get_text ();
+	return _name.get_text ();
+}
+
+string
+SaveAsDialog::new_folder () const
+{
+	string parent = _parent.get_filename ();
+	if (parent.empty ()) {
+		/* nothing chosen yet */
+		parent = Glib::path_get_dirname (_old_folder);
+	}
+	return Glib::build_filename (parent, legalize_for_path (new_name ()));
 }
 
 bool
-SaveAsDialog::switch_to () const
+SaveAsDialog::copy () const
 {
-	return switch_to_button.get_active ();
-}
-
-bool
-SaveAsDialog::copy_media () const
-{
-	return copy_media_button.get_active ();
-}
-
-bool
-SaveAsDialog::copy_external () const
-{
-	return copy_external_button.get_active ();
+	return _copy.get_active ();
 }
 
 void
-SaveAsDialog::clear_name ()
+SaveAsDialog::changed ()
 {
-	new_name_entry.set_text ("");
-	set_response_sensitive (RESPONSE_OK, false);
-}
+	string const to      = new_folder ();
+	string const illegal = new_name ().empty () ? string () : Session::session_name_is_legal (new_name ());
+	string       info;
+	bool         ok = false;
 
-void
-SaveAsDialog::set_name (std::string name)
-{
-	new_name_entry.set_text (name);
-	name_entry_changed ();
-}
+	_ok->set_label (copy () ? _("Save Copy") : _("Move"));
 
-bool
-SaveAsDialog::include_media () const
-{
-	return !no_include_media_button.get_active ();
+	if (new_name ().empty ()) {
+		info = _("The session needs a name.");
+	} else if (!illegal.empty ()) {
+		info = string_compose (_("The name may not contain '%1'."), illegal);
+	} else if (to == _old_folder) {
+		info = string_compose (_("The session is here now: %1\nChoose another folder or name."), to);
+	} else if (Glib::file_test (to, Glib::FILE_TEST_EXISTS)) {
+		info = string_compose (_("There already is something called %1"), to);
+	} else if ((to + G_DIR_SEPARATOR).compare (0, _old_folder.size () + 1, _old_folder + G_DIR_SEPARATOR) == 0) {
+		info = _("The session cannot be put into its own folder.");
+	} else if (!PBD::exists_and_writable (Glib::path_get_dirname (to))) {
+		info = _("You may not write to that folder.");
+	} else {
+		ok   = true;
+		info = string_compose (copy () ? _("The copy is opened from %1\nThe original stays where it is.") : _("The whole session moves to %1"), to);
+	}
+
+	_info.set_text (info);
+	set_response_sensitive (RESPONSE_OK, ok);
 }
