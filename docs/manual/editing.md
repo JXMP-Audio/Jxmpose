@@ -53,6 +53,10 @@ minutes of singing take a few seconds.
 - Words may be up to 0.4 s off. If a whole take is further away, move it
   roughly into place first.
 - A region that does not sing the same words is left alone, and you are told.
+- Locked regions are left alone, too.
+- A double you [picked from several takes](recording.md#several-takes-one-good-performance)
+  is lined up as it is heard: the result lies on top as a new take, the takes
+  stay below it.
 - It is made for one voice per track, without music in the background.
 - `Ctrl+Z` brings the original back. The recordings themselves are never
   changed. *Edit Notes* starts anew on the lined up region: what you changed
