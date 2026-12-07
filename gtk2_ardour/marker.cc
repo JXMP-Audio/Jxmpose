@@ -430,6 +430,12 @@ ArdourMarker::set_selected (bool s)
 	}
 
 	_selected = s;
+
+	if (_selected) {
+		/* where two markers are at the same place, get hold of this one again, not of the other */
+		group->raise_to_top ();
+	}
+
 	setup_line ();
 	apply_color ();
 }

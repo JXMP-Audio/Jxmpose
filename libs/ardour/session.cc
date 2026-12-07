@@ -7169,8 +7169,9 @@ Session::step_edit_status_change (bool yn)
 void
 Session::start_time_changed (samplepos_t old)
 {
-	/* Update the auto loop range to match the session range
-	   (unless the auto loop range has been changed by the user)
+	/* Update the auto loop range to match the session range, but only if it
+	   covers all of it. A loop that the user made may begin or end at the
+	   same place by chance, and must not move.
 	*/
 
 	Location* s = _locations->session_range_location ();
@@ -7180,7 +7181,7 @@ Session::start_time_changed (samplepos_t old)
 
 	Location* l = _locations->auto_loop_location ();
 
-	if (l && l->start() == old && l->end() > s->start()) {
+	if (l && l->start() == old && l->end() == s->end() && l->end() > s->start()) {
 		l->set_start (s->start(), true);
 	}
 	set_dirty ();
@@ -7189,8 +7190,9 @@ Session::start_time_changed (samplepos_t old)
 void
 Session::end_time_changed (samplepos_t old)
 {
-	/* Update the auto loop range to match the session range
-	   (unless the auto loop range has been changed by the user)
+	/* Update the auto loop range to match the session range, but only if it
+	   covers all of it. A loop that the user made may begin or end at the
+	   same place by chance, and must not move.
 	*/
 
 	Location* s = _locations->session_range_location ();
@@ -7200,7 +7202,7 @@ Session::end_time_changed (samplepos_t old)
 
 	Location* l = _locations->auto_loop_location ();
 
-	if (l && l->end() == old && l->start () < s->end()) {
+	if (l && l->end() == old && l->start() == s->start() && l->start () < s->end()) {
 		l->set_end (s->end(), true);
 	}
 	set_dirty ();
