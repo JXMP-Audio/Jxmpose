@@ -195,6 +195,7 @@ gtk2_ardour_sources = [
         'midi_velocity_dialog.cc',
         'midi_view.cc',
         'midi_view_background.cc',
+        'mini_mixer.cc',
         'mini_timeline.cc',
         'missing_file_dialog.cc',
         'missing_filesource_dialog.cc',

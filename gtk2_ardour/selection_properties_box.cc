@@ -36,6 +36,7 @@
 #include "editor.h"
 #include "midi_region_view.h"
 #include "midi_editor_panel.h"
+#include "mini_mixer.h"
 #include "chord_editor_panel.h"
 #include "pianoroll.h"
 #include "region_fx_line.h"
@@ -57,7 +58,8 @@ using std::min;
 using std::max;
 
 SelectionPropertiesBox::SelectionPropertiesBox (DispositionMask mask)
-	: _region_editor (nullptr)
+	: _mini_mixer (nullptr)
+	, _region_editor (nullptr)
 	, _region_fx_box (nullptr)
 	, _disposition (mask)
 	, _midi_editor (nullptr)
@@ -83,6 +85,12 @@ SelectionPropertiesBox::SelectionPropertiesBox (DispositionMask mask)
 
 	_time_info_box->hide ();
 	_route_prop_box->hide ();
+
+	if (_disposition & ShowMixer) {
+		_mini_mixer = new MiniMixer ();
+		_mini_mixer->set_no_show_all ();
+		pack_start (*_mini_mixer, true, true, 0);
+	}
 }
 
 SelectionPropertiesBox::~SelectionPropertiesBox ()
@@ -92,6 +100,7 @@ SelectionPropertiesBox::~SelectionPropertiesBox ()
 	delete _region_editor;
 	delete _region_fx_box;
 	delete _slot_prop_box;
+	delete _mini_mixer;
 	delete _midi_editor;
 	delete _chord_editor;
 }
@@ -128,6 +137,9 @@ SelectionPropertiesBox::set_session (Session* s)
 	_time_info_box->set_session(s);
 	_route_prop_box->set_session(s);
 	_slot_prop_box->set_session(s);
+	if (_mini_mixer) {
+		_mini_mixer->set_session (s);
+	}
 
 	if (_midi_editor) {
 		_midi_editor->set_session (_session);
@@ -192,6 +204,9 @@ SelectionPropertiesBox::selection_changed ()
 		_time_info_box->hide ();
 		_route_prop_box->hide ();
 		_slot_prop_box->hide ();
+		if (_mini_mixer) {
+			_mini_mixer->hide ();
+		}
 		delete_region_editor ();
 		return;
 	}
@@ -225,7 +240,7 @@ SelectionPropertiesBox::selection_changed ()
 		}
 	}
 
-	if (!selection.points.empty()) {
+	if (!selection.points.empty() && !_mini_mixer) {
 		AutomationTimeAxisView* atv = selection.points.back()->line().automation_time_axis_view();
 		if (atv) {
 			/* Points are selected in an automation time axis, show route properties for corresponding route */
@@ -290,6 +305,9 @@ SelectionPropertiesBox::selection_changed ()
 			rv->RegionViewGoingAway.connect_same_thread (_region_connection, [this, rv] (RegionView* going_away) {
 				if (going_away == rv) {
 					delete_region_editor ();
+					if (_mini_mixer && get_mapped ()) {
+						_mini_mixer->show ();
+					}
 				}
 			});
 		}
@@ -300,8 +318,11 @@ SelectionPropertiesBox::selection_changed ()
 		/* only hide region props when selecting a track or trigger,
 		 * retain existing RegionEditor, when selecting another additional region, or
 		 * when switching tools (grab -> draw) to edit region-gain, or note entry.
+		 *
+		 * With the small mix, no selected region means: show the mix. Only the tools
+		 * that edit inside a region keep its editor, they clear the region selection.
 		 */
-		if (!selection.tracks.empty () || !selection.points.empty() || !selection.markers.empty () || !selection.playlists.empty () || !selection.triggers.empty ()) {
+		if ((_mini_mixer && !Editor::instance ().internal_editing ()) || !selection.tracks.empty () || !selection.points.empty() || !selection.markers.empty () || !selection.playlists.empty () || !selection.triggers.empty ()) {
 			delete_region_editor ();
 		}
 	}
@@ -322,6 +343,10 @@ SelectionPropertiesBox::selection_changed ()
 		_slot_prop_box->hide ();
 		_route_prop_box->hide ();
 		delete_region_editor ();
+	}
+
+	if (_mini_mixer) {
+		_mini_mixer->set_visible (!show_slot_properties && !_region_editor && !_midi_editor && !_chord_editor);
 	}
 
 	if (!selection.time.empty () && 0 != (_disposition & ShowTimeInfo)) {

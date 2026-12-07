@@ -1,6 +1,6 @@
 # Exporting your song
 
-*Session › Export › Export to Audio File(s)…* (`Alt+E`): choose the format
+*Session › Export › Export to Audio File(s)…* (`Ctrl+Alt+Shift+E`): choose the format
 (WAV for archiving, MP3/FLAC/OGG for sharing), the range (whole session or a
 range) and click *Export*. `Ctrl+E` is a quick export with the last
 settings; *Stem Export* (`Alt+Shift+E`) writes every track as its own file.

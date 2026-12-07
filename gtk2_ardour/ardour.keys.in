@@ -166,7 +166,8 @@ This mode provides many different operations on both regions and control points,
 @mmode|Editing/set-mouse-mode-content|                                  e|content mode
 @sess|Main/QuickExport|                                     <@PRIMARY@>e|quick export session
 @rop|Region/export-region|                     <@PRIMARY@><@SECONDARY@>e|export selected region(s)
-@sess|Main/ExportAudio|                                   <@SECONDARY@>e|export session
+@sess|Main/ExportAudio|         <@PRIMARY@><@SECONDARY@><@TERTIARY@>e|export session
+@wvis|Common/show-editor|                                 <@SECONDARY@>e|show editor page
 @sess|Main/StemExport|                        <@SECONDARY@><@TERTIARY@>e|stem export selected tracks
 @select|Editor/select-all-after-edit-cursor|    <@PRIMARY@><@TERTIARY@>e|select all after EP
 @vis|Editor/show-editor-mixer|                             <@TERTIARY@>e|toggle editor window mixer

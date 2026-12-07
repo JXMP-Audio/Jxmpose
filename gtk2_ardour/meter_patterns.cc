@@ -18,6 +18,7 @@
  * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
  */
 
+#include <algorithm>
 #include <ytkmm/drawingarea.h>
 
 #include <gtkmm2ext/cairo_widget.h>
@@ -711,6 +712,11 @@ meter_render_metrics (Gtk::Widget& w, MeterType type, vector<DataType> types)
 	uint32_t peakcolor = UIConfiguration::instance().color ("meterbridge peaklabel");
 	Gdk::Color c; // default text color
 
+	/* a short meter (the small mix in the editor) has no room for all labels:
+	 * leave out those that would cover another one, 0 and the tens go first */
+	bool const                 crowded = !background && height < rint (200 * UIConfiguration::instance().get_ui_scale());
+	vector<std::pair<int,int>> taken; // top and bottom of the labels so far
+
 	for (vector<DataType>::const_iterator i = types.begin(); i != types.end(); ++i) {
 
 		if (types.size() > 1 && (*i) == DataType::MIDI && overlay_midi == 0) {
@@ -937,7 +943,13 @@ meter_render_metrics (Gtk::Widget& w, MeterType type, vector<DataType> types)
 
 		gint pos = -1;
 
-		for (std::map<float,string>::const_iterator j = points.begin(); j != points.end(); ++j) {
+		vector<std::pair<float,string>> labels (points.begin(), points.end());
+		if (crowded) {
+			auto rank = [] (std::pair<float,string> const& l) { int const v = atoi (l.second.c_str()); return v == 0 ? 0 : (v % 10 == 0 ? 1 : 2); };
+			std::stable_sort (labels.begin(), labels.end(), [&rank] (std::pair<float,string> const& a, std::pair<float,string> const& b) { return rank (a) < rank (b); });
+		}
+
+		for (vector<std::pair<float,string>>::const_iterator j = labels.begin(); j != labels.end(); ++j) {
 			float fraction = 0;
 			bool align_center = background; // this is true for meterbridge meters w/ fixed background
 			switch (*i) {
@@ -975,6 +987,13 @@ meter_render_metrics (Gtk::Widget& w, MeterType type, vector<DataType> types)
 			p = min (p, height - th);
 			p = max (p, 0);
 
+			if (crowded) {
+				if (std::any_of (taken.begin(), taken.end(), [p, th] (std::pair<int,int> const& o) { return p < o.second && p + th > o.first; })) {
+					continue;
+				}
+				taken.push_back (std::make_pair (p, p + th));
+			}
+
 			if (align_center) {
 				cairo_move_to (cr, (width-tw)/2.0, p);
 			} else {
@@ -999,7 +1018,7 @@ meter_render_metrics (Gtk::Widget& w, MeterType type, vector<DataType> types)
 	}
 
 	// add legend
-	if (types.size() == 1 || overlay_midi == 0) {
+	if (!crowded && (types.size() == 1 || overlay_midi == 0)) {
 		int tw, th;
 		layout->set_attributes (unit_font_attributes);
 		switch (types.at(0)) {

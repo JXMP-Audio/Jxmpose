@@ -37,6 +37,7 @@ class RegionFxPropertiesBox;
 class RoutePropertiesBox;
 class SlotPropertiesBox;
 class MidiEditorPanel;
+class MiniMixer;
 class ChordEditorPanel;
 
 class SelectionPropertiesBox : public Gtk::HBox, public ARDOUR::SessionHandlePtr
@@ -47,6 +48,7 @@ public:
 		ShowRegions  = 0x02,
 		ShowTriggers = 0x04,
 		ShowTimeInfo = 0x08,
+		ShowMixer    = 0x10, ///< a small mix while no region is selected (instead of ShowRoutes)
 	};
 
 	SelectionPropertiesBox (DispositionMask dm = DispositionMask(0x07));
@@ -66,6 +68,7 @@ private:
 	TimeInfoBox*           _time_info_box;
 	RoutePropertiesBox*    _route_prop_box;
 	SlotPropertiesBox*     _slot_prop_box;
+	MiniMixer*             _mini_mixer; ///< only with ShowMixer
 	Gtk::HBox              _region_editor_box;
 	RegionEditor*          _region_editor;
 	RegionFxPropertiesBox* _region_fx_box;

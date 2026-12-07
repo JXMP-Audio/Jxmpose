@@ -12,7 +12,8 @@ are JXMPOSE's own.
 | `Ctrl+S` / `Ctrl+Shift+S` | save / save a snapshot |
 | `Ctrl+Shift+N` | add tracks, busses or VCAs |
 | `Ctrl+I` | import audio files |
-| `Alt+E` / `Ctrl+E` / `Alt+Shift+E` | export / quick export / stem export |
+| **★** `Ctrl+Alt+Shift+E` / `Ctrl+E` / `Alt+Shift+E` | export / quick export / stem export |
+| **★** `Alt+E` | editor |
 | `Alt+M` | switch between editor and mixer |
 | `Alt+R` | recorder window |
 | `Alt+C` | cue grid (clip launcher) |

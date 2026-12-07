@@ -12,6 +12,14 @@ whole mixer settings).
 
 ![The mixer](images/mixer.png)
 
+### The small mix in the editor
+
+The editor's bottom panel (*View › Show Editor Properties Box*, `Shift+P`)
+shows a small mix while no region is selected: name, **M**, **S**, fader and
+meter of every track, with the Master at the right. The two numbers below are
+the fader and the highest peak so far (click it to reset). Select a region and the
+panel shows that region's editor; click an empty place to get the mix back.
+
 ## Adding plugins (effects and instruments)
 
 - **Plugins** tab in the right zone of the editor, or in the mixer sidebar:
