@@ -64,6 +64,8 @@
 #include "ui_config.h"
 #include "verbose_cursor.h"
 
+#include "sampler.h"
+
 #include "pbd/i18n.h"
 
 using namespace std;
@@ -1448,6 +1450,13 @@ Editor::drop_region (const Glib::RefPtr<Gdk::DragContext>& /*context*/,
 	}
 
 	if (rtav != 0 && rtav->is_track ()) {
+		std::shared_ptr<AudioRegion> audio = std::dynamic_pointer_cast<AudioRegion> (region);
+		std::shared_ptr<PluginInsert>      sampler = Sampler::of_route (rtav->track ());
+		if (audio && sampler) {
+			Sampler::load (sampler, audio);
+			return;
+		}
+
 		std::shared_ptr<Region> region_copy = RegionFactory::create (region, true);
 
 		if ((std::dynamic_pointer_cast<AudioRegion> (region_copy) != 0 && dynamic_cast<AudioTimeAxisView*> (rtav) != 0) ||

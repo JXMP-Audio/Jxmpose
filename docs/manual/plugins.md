@@ -210,15 +210,23 @@ Eight loop slots for live looping, up to 30 seconds per loop.
 ## JX-SMP Sampler
 
 Plays one sound file from MIDI notes: drum hits, one-shots, simple
-instruments. Put it on a MIDI track as the instrument and click **LOAD** to
-choose an audio file (WAV, FLAC …). The sample is saved with the session.
+instruments, or a loop cut into its hits.
+
+**The quick way:** *Add Track › Sampler Tracks*, then drop a sound file on the
+track (or on the sampler's window, or click **LOAD**) and play it from the
+keyboard. To play something you recorded, right-click its region and choose
+*Edit › Sampler Track from Region*. The sound is saved with the session.
+
+Drag the two handles in the waveform to choose the part that is played.
 
 | Section | Control | What it does |
 |---|---|---|
 | SAMPLE | **LOAD** | choose the sound file |
-| | **PITCH** | **NOTE**: the sample is transposed with the keys; **FIXED**: every key plays it at its own pitch (drums) |
-| | **START** | starts later into the sample (%) |
+| | **PLAY** | **NOTE**: the sample is transposed with the keys; **FIXED**: every key plays it at its own pitch (drums); **SLICE**: the sample is cut at its hits and every hit gets its own key |
+| | **START** / **END** | the part that is played (%), the same as the handles in the waveform |
 | | **LOOP**, **LOOP START** | repeats the sample while the key is held, from this point (%) |
+| SLICES | **SENS** | higher: softer hits are cut too |
+| | **FIRST KEY** | the key of the first hit, the others follow upwards |
 | KEYS | **LOW** / **HIGH** | the keys it answers to |
 | | **ROOT** | the key that plays the sample at its own pitch |
 | | **TUNE** | tuning in semitones |

@@ -86,6 +86,7 @@
 #include "ardour_ui.h"
 #include "gui_thread.h"
 #include "io_selector.h"
+#include "jx_plugin_ui.h"
 #include "keyboard.h"
 #include "luainstance.h"
 #include "mixer_ui.h"
@@ -2885,7 +2886,7 @@ ProcessorBox::use_plugins (const SelectedPlugins& plugins)
 			else if (processor_can_be_edited (processor)) {
 				if (!ARDOUR_UI_UTILS::engine_is_running()) {
 					return true;
-				} else if ((*p)->has_editor ()) {
+				} else if ((*p)->has_editor () || JxPluginUI::handles (std::dynamic_pointer_cast<PluginInsert> (processor))) {
 					edit_processor (processor);
 				} else if (std::dynamic_pointer_cast<PluginInsert>(processor)->plugin()->parameter_count() > 0) {
 					generic_edit_processor (processor);

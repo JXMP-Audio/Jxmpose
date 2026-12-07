@@ -137,6 +137,7 @@
 #include "global_port_matrix.h"
 #include "gui_object.h"
 #include "gui_thread.h"
+#include "jx_plugin_ui.h"
 #include "keyboard.h"
 #include "luainstance.h"
 #include "marker.h"
@@ -4983,7 +4984,7 @@ Editor::maybe_show_instrument_plugin (std::shared_ptr<MidiTrack> mt)
 		return;
 	}
 
-	proxy->set_custom_ui_mode (pi->plugin ()->has_editor ());
+	proxy->set_custom_ui_mode (pi->plugin ()->has_editor () || JxPluginUI::handles (pi));
 	proxy->show_the_right_window ();
 	Gtk::Window* tlw = dynamic_cast<Gtk::Window*> (edit_controls_vbox.get_toplevel ());
 	if (tlw) {

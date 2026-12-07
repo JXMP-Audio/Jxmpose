@@ -52,6 +52,7 @@
 #include "editor.h"
 #include "editing.h"
 #include "rgb_macros.h"
+#include "sampler.h"
 #include "utils.h"
 #include "audio_time_axis.h"
 #include "editor_drag.h"
@@ -540,6 +541,13 @@ Editor::drop_paths_part_two (const vector<string>& paths, timepos_t const & p, d
 	} else if ((tv = dynamic_cast<RouteTimeAxisView*> (tvp.first)) != 0) {
 
 		/* check that its a track, not a bus */
+
+		std::shared_ptr<PluginInsert> sampler = Sampler::of_route (tv->track ());
+		if (sampler && !audio_paths.empty ()) {
+			/* a sampler track plays the sound instead of showing it */
+			Sampler::load (sampler, audio_paths.front ());
+			audio_paths.clear ();
+		}
 
 		if (tv->track()) {
 			do_import (midi_paths, Editing::ImportSerializeFiles, ImportToTrack,

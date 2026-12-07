@@ -95,6 +95,7 @@
 #include "ardour/filesystem_paths.h"
 #include "ardour/monitor_control.h"
 #include "ardour/midi_track.h"
+#include "ardour/audioregion.h"
 #include "ardour/port.h"
 #include "ardour/plugin_manager.h"
 #include "ardour/process_thread.h"
@@ -173,6 +174,7 @@
 #include "processor_box.h"
 #include "public_editor.h"
 #include "rc_option_editor.h"
+#include "sampler.h"
 #include "recorder_ui.h"
 #include "route_time_axis.h"
 #include "route_params_ui.h"
@@ -2863,6 +2865,10 @@ default_track_folder (Session* s, AddRouteDialog::TypeWanted type, PluginInfoPtr
 			rgba = 0x49c46eff;
 		}
 		break;
+	case AddRouteDialog::SamplerTrack:
+		name = _("Instruments");
+		rgba = 0xe6b922ff;
+		break;
 	case AddRouteDialog::ChordTrack:
 		name = _("Chords");
 		rgba = 0xe0703cff;
@@ -2897,6 +2903,37 @@ default_track_folder (Session* s, AddRouteDialog::TypeWanted type, PluginInfoPtr
 	g->set_rgba (rgba);
 	s->add_route_group (g);
 	return g;
+}
+
+std::shared_ptr<Route>
+ARDOUR_UI::add_sampler_track (std::shared_ptr<AudioRegion> region)
+{
+	PluginInfoPtr const sampler = Sampler::plugin_info ();
+	if (!_session || !region || !sampler) {
+		if (!sampler) {
+			error << _("The sampler plugin (JX-SMP) was not found.") << endmsg;
+		}
+		return std::shared_ptr<Route> ();
+	}
+	std::shared_ptr<RouteGroup> group;
+	if (UIConfiguration::instance ().get_auto_track_folders ()) {
+		group = default_track_folder (_session, AddRouteDialog::SamplerTrack, sampler);
+	}
+	ChanCount one_midi (DataType::MIDI, 1);
+	list<std::shared_ptr<MidiTrack> > tracks;
+	try {
+		tracks = _session->new_midi_track (one_midi, one_midi, Config->get_strict_io (), sampler, 0, group, 1, region->name (), PresentationInfo::max_order, ARDOUR::Normal, true);
+	} catch (...) {
+	}
+	if (tracks.empty ()) {
+		display_insufficient_ports_message ();
+		return std::shared_ptr<Route> ();
+	}
+	std::shared_ptr<PluginInsert> p = Sampler::of_route (tracks.front ());
+	if (p) {
+		Sampler::load (p, region);
+	}
+	return tracks.front ();
 }
 
 /** Put every track and bus that is not in any group yet into the folder
@@ -3057,6 +3094,14 @@ ARDOUR_UI::add_route_dialog_response (int r)
 	case AddRouteDialog::MidiTrack:
 		session_add_midi_route (true, route_group, count, name_template, strict_io, instrument, 0, order, trigger_visibility);
 		break;
+	case AddRouteDialog::SamplerTrack: {
+		PluginInfoPtr const sampler = Sampler::plugin_info ();
+		if (!sampler) {
+			error << _("The sampler plugin (JX-SMP) was not found.") << endmsg;
+			break;
+		}
+		session_add_midi_route (true, route_group, count, name_template, strict_io, sampler, 0, order, trigger_visibility);
+	} break;
 	case AddRouteDialog::ChordTrack:
 		session_add_midi_route (true, route_group, count, name_template, strict_io, instrument, 0, order, trigger_visibility, true);
 		break;

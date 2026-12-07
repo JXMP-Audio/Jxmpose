@@ -59,6 +59,7 @@ protected:
 	bool on_scroll_event (GdkEventScroll*);
 	bool on_leave_notify_event (GdkEventCrossing*);
 	void on_size_request (Gtk::Requisition*);
+	void on_drag_data_received (Glib::RefPtr<Gdk::DragContext> const&, int, int, Gtk::SelectionData const&, guint, guint);
 
 private:
 	struct Cell;
@@ -80,6 +81,10 @@ private:
 	int    _hover;
 	double _drag_y;
 	double _drag_start;
+
+	/* the sampler only: the ends of the played part, dragged in the waveform */
+	std::shared_ptr<ARDOUR::AutomationControl> _start, _end, _wave_drag;
+	std::shared_ptr<ARDOUR::AutomationControl> wave_handle (double x, double y) const;
 
 	PBD::ScopedConnectionList _connections;
 

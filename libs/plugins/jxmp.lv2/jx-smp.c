@@ -18,11 +18,13 @@
 
 /* JX-SMP: one-sample player. MIDI notes in a range play the sample,
  * transposed from its root note (or always at its own pitch), with
- * velocity to level, ADSR, loop, start offset, voice limit and trigger
- * probability. The file is loaded by the host's worker thread and its path
+ * velocity to level, ADSR, loop, start and end, voice limit and trigger
+ * probability. In slice mode the sample is cut at its hits and every hit
+ * gets a key of its own, from the first slice key up. The file is loaded by the host's worker thread and its path
  * is saved with the session. */
 
 #include "jxmp.h"
+#include "jxmp_hits.h"
 
 #include <sndfile.h>
 
@@ -50,18 +52,27 @@ enum {
 	P_VOLUME, P_MIN_VOLUME, P_PAN, P_MODE, P_NOTE_LO, P_NOTE_HI, P_ROOT, P_TUNE, P_BEND_RANGE,
 	P_ATTACK, P_DECAY, P_SUSTAIN, P_RELEASE, P_OBEY_OFF, P_LOOP, P_LOOP_START, P_START,
 	P_VOICES, P_PROBABILITY, P_CHANNEL,
+	P_END, P_SENSITIVITY, P_SLICE_KEY,
 	P_LAST
 };
 
 #define NV     32
-#define NPEAKS 256
+#define NPEAKS 640
 #define PATHLEN 1024
+#define MAXHITS 512 /* hits kept per sample */
+#define MAXSLICES 128
+
+enum { MODE_NOTE = 0, MODE_FIXED, MODE_SLICE };
 
 typedef struct {
 	float*   data[2];
 	uint32_t frames;
 	float    rate;
 	float    peaks[NPEAKS];
+	uint32_t sound;             /* where the sound begins (silence before it) */
+	uint32_t n_hits;
+	uint32_t hit[MAXHITS];      /* where a hit starts */
+	float    strength[MAXHITS]; /* how far it rises above what was before, dB */
 	char     path[PATHLEN];
 } Sample;
 
@@ -72,6 +83,7 @@ typedef struct {
 	int    stage;
 	float  env;
 	double pos;
+	double end;  /* of its slice, 0: the end of the sample */
 	float  gain;
 	uint32_t age;
 } Voice;
@@ -116,6 +128,10 @@ typedef struct {
 	float v_pos[NV];
 	int   v_lo, v_hi, v_root;
 	int   v_active;
+	int   v_mode, v_slice_key;
+	float v_start, v_end;
+	int   v_n_slices;
+	float v_slices[MAXSLICES];
 
 	JxDisplay           disp;
 	LV2_Inline_Display* queue_draw;
@@ -195,6 +211,7 @@ load_sample (const char* path)
 		}
 		s->peaks[k] = pk;
 	}
+	s->n_hits = jx_find_hits (s->data[0], s->data[1], s->frames, s->rate, s->hit, s->strength, MAXHITS, &s->sound);
 	strncpy (s->path, path, PATHLEN - 1);
 	return s;
 }
@@ -269,6 +286,59 @@ schedule_load (Smp* self, const char* path, uint32_t len)
 	}
 }
 
+/* the played part of the sample, in frames */
+static void
+play_range (Smp* self, double* start, double* end)
+{
+	const double last = self->sample->frames - 1;
+	*start            = jx_clamp (CTL (P_START), 0, 99) * 0.01 * self->sample->frames;
+	*end              = jx_clamp (CTL (P_END), 1, 100) * 0.01 * self->sample->frames;
+	if (*end > last) {
+		*end = last;
+	}
+	if (*end < *start + 16) {
+		*end = *start + 16 < last ? *start + 16 : last;
+	}
+}
+
+/* Goes through the slices between start and end: the first begins at start, the others at the hits that are strong
+ * enough. Fills `at' (if given) and returns their number; `want' >= 0: also the range of that slice. */
+static int
+slices (Smp* self, float* at, int want, double* from, double* to)
+{
+	const Sample* s = self->sample;
+	double        a, b;
+	play_range (self, &a, &b);
+	const float  thr  = jx_hit_threshold (jx_clamp (CTL (P_SENSITIVITY), 0, 100));
+	const double near_start = fmax (a, s->sound) + 0.03 * s->rate;
+	int          n    = 0;
+	double       cur  = a;
+	bool         done = false;
+	for (uint32_t i = 0; !done && n < MAXSLICES; ++i) {
+		double next = b;
+		if (i >= s->n_hits || s->hit[i] >= b) {
+			done = true;
+		} else if (s->strength[i] < thr || s->hit[i] < a) {
+			continue;
+		} else if (n == 0 && cur == a && s->hit[i] < near_start) {
+			cur = s->hit[i]; /* only silence before the first hit */
+			continue;
+		} else {
+			next = s->hit[i];
+		}
+		if (at) {
+			at[n] = cur / s->frames;
+		}
+		if (n == want) {
+			*from = cur;
+			*to   = next;
+		}
+		++n;
+		cur = next;
+	}
+	return n;
+}
+
 static void
 note_on (Smp* self, int note, int vel)
 {
@@ -276,7 +346,15 @@ note_on (Smp* self, int note, int vel)
 		return;
 	}
 	const int lo = (int)CTL (P_NOTE_LO), hi = (int)CTL (P_NOTE_HI);
-	if (note < lo || note > hi) {
+	const int mode = (int)rintf (CTL (P_MODE));
+	double    from, to;
+	play_range (self, &from, &to);
+	if (mode == MODE_SLICE) {
+		const int k = note - (int)rintf (CTL (P_SLICE_KEY));
+		if (k < 0 || k >= slices (self, NULL, k, &from, &to)) {
+			return;
+		}
+	} else if (note < lo || note > hi) {
 		return;
 	}
 	const float prob = jx_clamp (CTL (P_PROBABILITY), 0, 100) * 0.01f;
@@ -309,7 +387,8 @@ note_on (Smp* self, int note, int vel)
 	v->note          = note;
 	v->stage         = ENV_ATTACK;
 	v->env           = 0;
-	v->pos           = jx_clamp (CTL (P_START), 0, 99) * 0.01 * self->sample->frames;
+	v->pos           = from;
+	v->end           = mode == MODE_SLICE ? to : 0;
 	v->gain          = jx_db2g (vmin + (vmax - vmin) * vel / 127.f);
 	v->age           = ++self->clock;
 }
@@ -327,6 +406,17 @@ note_off (Smp* self, int note)
 	}
 }
 
+/* 4-point Hermite; the data has 4 zeros after its end */
+static inline float
+interpolate (const float* d, uint32_t i, float f)
+{
+	const float a = i > 0 ? d[i - 1] : 0, b = d[i], c = d[i + 1], e = d[i + 2];
+	const float c1 = 0.5f * (c - a);
+	const float c2 = a - 2.5f * b + 2.f * c - 0.5f * e;
+	const float c3 = 0.5f * (e - a) + 1.5f * (b - c);
+	return ((c3 * f + c2) * f + c1) * f + b;
+}
+
 static void
 render_voices (Smp* self, uint32_t from, uint32_t to)
 {
@@ -338,7 +428,7 @@ render_voices (Smp* self, uint32_t from, uint32_t to)
 	if (!s) {
 		return;
 	}
-	const bool  shifted = CTL (P_MODE) < 0.5f;
+	const bool  shifted = rintf (CTL (P_MODE)) == MODE_NOTE;
 	const int   root    = (int)CTL (P_ROOT);
 	const float tune    = CTL (P_TUNE);
 	const float base    = s->rate / self->sr;
@@ -347,10 +437,12 @@ render_voices (Smp* self, uint32_t from, uint32_t to)
 	const float rel     = jx_tc (CTL (P_RELEASE) / 4.6f, self->sr);
 	const float sus     = jx_db2g (CTL (P_SUSTAIN));
 	const bool  loop    = CTL (P_LOOP) > 0.5f;
-	const double lstart = jx_clamp (CTL (P_LOOP_START), 0, 99) * 0.01 * s->frames;
+	double      start, stop;
+	play_range (self, &start, &stop);
+	const double lstart = fmax (start, jx_clamp (CTL (P_LOOP_START), 0, 99) * 0.01 * s->frames);
 	const float pan     = jx_clamp (CTL (P_PAN), -1, 1);
 	const float gl      = fminf (1.f, 1.f - pan), gr = fminf (1.f, 1.f + pan);
-	const double end    = s->frames - 1;
+	const double fade   = 0.002 * s->rate; /* at a cut */
 
 	for (int k = 0; k < NV; ++k) {
 		Voice* v = &self->v[k];
@@ -358,6 +450,8 @@ render_voices (Smp* self, uint32_t from, uint32_t to)
 			continue;
 		}
 		const double speed = base * exp2 (((shifted ? v->note - root : 0) + tune + self->bend) / 12.0);
+		const bool   looped = loop && v->end <= 0 && stop - lstart > 4;
+		const double end    = v->end > 0 ? v->end : stop;
 		for (uint32_t i = from; i < to; ++i) {
 			switch (v->stage) {
 				case ENV_ATTACK:
@@ -386,7 +480,7 @@ render_voices (Smp* self, uint32_t from, uint32_t to)
 				break;
 			}
 			if (v->pos >= end) {
-				if (loop && end - lstart > 4) {
+				if (looped) {
 					v->pos = lstart + fmod (v->pos - lstart, end - lstart);
 				} else {
 					v->stage = ENV_OFF;
@@ -395,9 +489,12 @@ render_voices (Smp* self, uint32_t from, uint32_t to)
 			}
 			const uint32_t ip = (uint32_t)v->pos;
 			const float    fr = v->pos - ip;
-			const float    g  = v->gain * v->env;
-			out[0][i] += g * gl * (s->data[0][ip] + fr * (s->data[0][ip + 1] - s->data[0][ip]));
-			out[1][i] += g * gr * (s->data[1][ip] + fr * (s->data[1][ip + 1] - s->data[1][ip]));
+			float          g  = v->gain * v->env;
+			if (!looped && end - v->pos < fade) {
+				g *= (end - v->pos) / fade;
+			}
+			out[0][i] += g * gl * interpolate (s->data[0], ip, fr);
+			out[1][i] += g * gr * interpolate (s->data[1], ip, fr);
 			v->pos += speed;
 		}
 	}
@@ -519,9 +616,15 @@ run (LV2_Handle h, uint32_t n)
 	self->v_lo     = (int)CTL (P_NOTE_LO);
 	self->v_hi     = (int)CTL (P_NOTE_HI);
 	self->v_root   = (int)CTL (P_ROOT);
-
-	if (self->queue_draw && jx_redraw_due (&self->redraw, n)) {
-		self->queue_draw->queue_draw (self->queue_draw->handle);
+	self->v_mode      = (int)rintf (CTL (P_MODE));
+	self->v_slice_key = (int)rintf (CTL (P_SLICE_KEY));
+	self->v_start     = CTL (P_START) * 0.01f;
+	self->v_end       = CTL (P_END) * 0.01f;
+	if (jx_redraw_due (&self->redraw, n)) {
+		self->v_n_slices = self->sample && self->v_mode == MODE_SLICE ? slices (self, self->v_slices, -1, NULL, NULL) : 0;
+		if (self->queue_draw) {
+			self->queue_draw->queue_draw (self->queue_draw->handle);
+		}
 	}
 }
 
@@ -689,6 +792,52 @@ render (LV2_Handle h, uint32_t w, uint32_t max_h)
 			cairo_rectangle (cr, x0, mid - a, fmax (1, ww / NPEAKS - 0.3), fmax (0.6, 2 * a));
 		}
 		cairo_fill (cr);
+		/* what is not played is dimmed */
+		const double sx = wx + ww * self->v_start, ex = wx + ww * fmax (self->v_start, self->v_end);
+		cairo_set_source_rgba (cr, 0, 0, 0, 0.6);
+		cairo_rectangle (cr, wx, top, sx - wx, wh);
+		cairo_rectangle (cr, ex, top, wx + ww - ex, wh);
+		cairo_fill (cr);
+		/* slices */
+		const int ns = self->v_n_slices;
+		if (ns > 0) {
+			jx_set_rgb (cr, lit, 0.9);
+			cairo_set_line_width (cr, 1);
+			for (int i = 0; i < ns; ++i) {
+				const double px = rint (wx + ww * self->v_slices[i]) + 0.5;
+				cairo_move_to (cr, px, top);
+				cairo_line_to (cr, px, top + wh);
+			}
+			cairo_stroke (cr);
+			for (int i = 0; full && i < ns; ++i) {
+				const double px = wx + ww * self->v_slices[i];
+				const double nx = i + 1 < ns ? wx + ww * self->v_slices[i + 1] : ex;
+				const int    k  = self->v_slice_key + i;
+				if (nx - px > 22 && k < 128) {
+					snprintf (t, sizeof (t), "%s%d", jx_note_name (k), k / 12 - 1);
+					jx_vfd_text (cr, px + 3, top + wh - 2, -1, 8, lit, true, t);
+				}
+			}
+		}
+		/* start and end: the handles (dragged in the plugin window) */
+		if (full) {
+			jx_set_rgb (cr, lit, 1);
+			cairo_set_line_width (cr, 1.5);
+			cairo_move_to (cr, sx, top);
+			cairo_line_to (cr, sx, top + wh);
+			cairo_move_to (cr, ex, top);
+			cairo_line_to (cr, ex, top + wh);
+			cairo_stroke (cr);
+			cairo_move_to (cr, sx, top);
+			cairo_line_to (cr, sx + 7, top);
+			cairo_line_to (cr, sx, top + 8);
+			cairo_close_path (cr);
+			cairo_move_to (cr, ex, top);
+			cairo_line_to (cr, ex - 7, top);
+			cairo_line_to (cr, ex, top + 8);
+			cairo_close_path (cr);
+			cairo_fill (cr);
+		}
 		/* voice playheads */
 		jx_set_rgb (cr, lit, 1);
 		cairo_set_line_width (cr, 1);
@@ -707,7 +856,7 @@ render (LV2_Handle h, uint32_t w, uint32_t max_h)
 			jx_vfd_text (cr, wx + ww, vy + 14, 1, 10, lit, true, t);
 		}
 	} else {
-		jx_vfd_text (cr, vx + vw * 0.5, vy + vh * 0.5 + 4, 0, full ? 12 : 9, lit, true, full ? "NO SAMPLE: CHOOSE A FILE BELOW" : "NO SAMPLE");
+		jx_vfd_text (cr, vx + vw * 0.5, vy + vh * 0.5 + 4, 0, full ? 12 : 9, lit, true, full ? "DROP A SOUND HERE OR CLICK LOAD" : "NO SAMPLE");
 	}
 	jx_vfd_glare (cr, vx, vy, vw, vh);
 
@@ -715,7 +864,13 @@ render (LV2_Handle h, uint32_t w, uint32_t max_h)
 		char lo[16], hi[16];
 		snprintf (lo, sizeof (lo), "%s%d", jx_note_name (self->v_lo), self->v_lo / 12 - 1);
 		snprintf (hi, sizeof (hi), "%s%d", jx_note_name (self->v_hi), self->v_hi / 12 - 1);
-		snprintf (t, sizeof (t), "KEYS %s – %s   ROOT %s%d", lo, hi, jx_note_name (self->v_root), self->v_root / 12 - 1);
+		if (self->v_mode == MODE_SLICE) {
+			const int last = self->v_slice_key + (self->v_n_slices > 0 ? self->v_n_slices - 1 : 0);
+			const int top_key = last < 127 ? last : 127;
+			snprintf (t, sizeof (t), "%d SLICES   KEYS %s%d – %s%d", self->v_n_slices, jx_note_name (self->v_slice_key), self->v_slice_key / 12 - 1, jx_note_name (top_key), top_key / 12 - 1);
+		} else {
+			snprintf (t, sizeof (t), "KEYS %s – %s   ROOT %s%d", lo, hi, jx_note_name (self->v_root), self->v_root / 12 - 1);
+		}
 		jx_font (cr, JX_FONT_LABEL, 8);
 		jx_set (cr, JX_LEGEND, 1);
 		jx_text (cr, 10, hh - 10, -1, t);

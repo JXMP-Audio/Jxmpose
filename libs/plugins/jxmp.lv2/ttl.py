@@ -222,7 +222,7 @@ def smp():
              ctl('volume', 'Volume', 0, -60, 12, 'db'),
              ctl('min_volume', 'Min Volume', -24, -60, 0, 'db'),
              ctl('pan', 'Pan', 0, -1, 1),
-             enum('mode', 'Mode', 0, ['Note (transposed)', 'Sample (fixed pitch)']),
+             enum('mode', 'Mode', 0, ['Note (transposed)', 'Sample (fixed pitch)', 'Slices (a hit per key)']),
              ctl('note_lo', 'Note Start', 0, 0, 127, 'midiNote', integer=True),
              ctl('note_hi', 'Note End', 127, 0, 127, 'midiNote', integer=True),
              ctl('root', 'Root Note', 60, 0, 127, 'midiNote', integer=True),
@@ -238,9 +238,12 @@ def smp():
              ctl('start', 'Start Offset', 0, 0, 99, 'pc'),
              ctl('voices', 'Max Voices', 16, 1, 32, integer=True),
              ctl('probability', 'Probability', 100, 0, 100, 'pc'),
-             ctl('channel', 'MIDI Channel', 0, 0, 16, integer=True)]
+             ctl('channel', 'MIDI Channel', 0, 0, 16, integer=True),
+             ctl('end', 'End', 100, 1, 100, 'pc'),
+             ctl('sensitivity', 'Slice Sensitivity', 75, 0, 100, 'pc'),
+             ctl('slice_key', 'First Slice Key', 36, 0, 127, 'midiNote', integer=True)]
     return dict(sym='jx-smp', name='JX-SMP Sampler', cls='InstrumentPlugin',
-                comment='Plays one sample from MIDI: key range, root note, velocity to level, ADSR, loop, start offset, voice limit, trigger probability.',
+                comment='Plays one sample from MIDI: key range, root note, velocity to level, ADSR, loop, start and end, slices (a key for every hit), voice limit, trigger probability.',
                 required=['urid:map', 'work:schedule'], extension=['work:interface', 'state:interface'],
                 parameters=[('jx-smp#sample', 'Sample', 'Path')], ports=ports)
 

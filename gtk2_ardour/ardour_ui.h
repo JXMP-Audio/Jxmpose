@@ -360,6 +360,9 @@ public:
 	                             ARDOUR::PluginInfoPtr, ARDOUR::Plugin::PresetRecord*,
 	                             ARDOUR::PresentationInfo::order_t order, bool trigger_visibility, bool chord_track = false);
 
+	/** a new track with the sampler that plays this region; null if it could not be made */
+	std::shared_ptr<ARDOUR::Route> add_sampler_track (std::shared_ptr<ARDOUR::AudioRegion>);
+
 	void session_add_foldback_bus (int32_t, uint32_t, std::string const &);
 
 	void display_insufficient_ports_message ();

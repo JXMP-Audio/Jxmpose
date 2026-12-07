@@ -17,7 +17,8 @@
  */
 
 /* Tests of the GUI-free logic of JXMPOSE's own editors: the Chord Pads' music theory (chord_theory.cc) and
- * Edit Notes (note_edit.cc: glides, rendering, the analysis cache). No test framework is needed: every
+ * Edit Notes (note_edit.cc: glides, rendering, the analysis cache) and
+ * finding the hits of a sound (jxmp_hits.h). No test framework is needed: every
  * failed CHECK is printed and the exit status is the number of failures.
  *
  * Run: gtk2_ardour/jxmp-tests (after ./waf) */
@@ -33,6 +34,8 @@
 
 #include "ardour/chord_theory.h"
 #include "note_edit.h"
+
+#include "../libs/plugins/jxmp.lv2/jxmp_hits.h"
 
 using namespace ChordTheory;
 using std::vector;
@@ -396,6 +399,56 @@ test_analysis_cache ()
 	g_free (dir);
 }
 
+/* ---- the sampler's slices: finding the hits ---- */
+
+static const int WSR = 48000;
+
+/** decaying notes that start at these times (seconds) */
+static vector<float>
+plucks (vector<double> const& at, double len)
+{
+	vector<float> x ((size_t) (len * WSR), 0.f);
+	for (size_t k = 0; k < at.size (); ++k) {
+		const double f  = 110 * std::pow (2.0, (k * 5 % 12) / 12.0);
+		const size_t i0 = (size_t) llrint (at[k] * WSR);
+		for (size_t i = i0; i < x.size (); ++i) {
+			const double t = (i - i0) / (double) WSR;
+			for (int h = 1; h < 6; ++h) {
+				x[i] += 0.2 / h * std::exp (-t * 8) * std::min (1.0, t * 500) * std::sin (2 * M_PI * f * h * t);
+			}
+		}
+	}
+	return x;
+}
+
+static vector<double>
+hits (vector<float> const& x)
+{
+	vector<uint32_t> at (256);
+	vector<float>    strength (256);
+	uint32_t         sound;
+	const uint32_t   n = jx_find_hits (&x[0], &x[0], x.size (), WSR, &at[0], &strength[0], 256, &sound);
+	vector<double>   r;
+	for (uint32_t i = 0; i < n; ++i) {
+		if (strength[i] >= jx_hit_threshold (75)) {
+			r.push_back (at[i] / (double) WSR);
+		}
+	}
+	return r;
+}
+
+static void
+test_hits ()
+{
+	const vector<double> played = { 0.1, 0.63, 1.075, 1.64, 2.07, 2.62, 3.135, 3.56 };
+	const vector<double> found  = hits (plucks (played, 4.2));
+	CHECK (found.size () == played.size ());
+	for (size_t i = 0; i < found.size () && i < played.size (); ++i) {
+		CHECK (std::fabs (found[i] - played[i]) < 0.008);
+	}
+	CHECK (hits (vector<float> (WSR, 0.f)).empty ());
+}
+
 int
 main ()
 {
@@ -406,6 +459,7 @@ main ()
 	test_glides ();
 	test_render ();
 	test_analysis_cache ();
+	test_hits ();
 	printf ("%d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

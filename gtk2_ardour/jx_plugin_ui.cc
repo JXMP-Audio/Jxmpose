@@ -22,13 +22,16 @@
 
 #include <glibmm/miscutils.h>
 
+#include <ydkmm/cursor.h>
 #include <ytkmm/filechooserdialog.h>
 #include <ytkmm/stock.h>
 
 #include "pbd/controllable.h"
 
 #include "ardour/automation_control.h"
+#include "ardour/audioregion.h"
 #include "ardour/lv2_plugin.h"
+#include "ardour/region_factory.h"
 #include "ardour/plugin_insert.h"
 #include "ardour/session.h"
 
@@ -36,6 +39,8 @@
 
 #include "gui_thread.h"
 #include "jx_plugin_ui.h"
+#include "sampler.h"
+#include "utils.h"
 
 /* the drawing recipes of the plugins' own displays (C, header only) */
 #include "../libs/plugins/jxmp.lv2/jxmp_draw.h"
@@ -264,12 +269,14 @@ layouts ()
 	}
 	{ /* JX-SMP */
 		JxLayout m { "urn:jxmp:jx-smp", 0xE8B23A, {}, 170 };
-		m.rows.push_back ({ { "SAMPLE", { JxItem { "", "LOAD", K_LOAD, C_BLACK, 0, {} }, choice ("mode", "PITCH", { "NOTE", "FIXED" }), knob ("start", "START"),
+		m.rows.push_back ({ { "SAMPLE", { JxItem { "", "LOAD", K_LOAD, C_BLACK, 0, {} }, choice ("mode", "PLAY", { "NOTE", "FIXED", "SLICE" }), knob ("start", "START"), knob ("end", "END"),
 		                                  button ("loop", "LOOP"), knob ("loop_start", "LOOP START") } },
-		                    { "KEYS", { step ("note_lo", "LOW"), step ("note_hi", "HIGH"), step ("root", "ROOT", C_MAIN), knob ("tune", "TUNE"), small ("bend", "BEND") } } });
-		m.rows.push_back ({ { "ENVELOPE", { knob ("attack", "ATTACK"), knob ("decay", "DECAY"), knob ("sustain", "SUSTAIN"), knob ("release", "RELEASE"),
-		                                    button ("obey_off", "NOTE OFF") } },
-		                    { "PLAY", { main_knob ("volume", "VOLUME"), knob ("min_volume", "MIN VOL"), small ("pan", "PAN"), step ("voices", "VOICES"),
+		                    { "SLICES", { knob ("sensitivity", "SENS"), step ("slice_key", "FIRST KEY") } } });
+		m.rows.push_back ({
+		                    { "KEYS", { step ("note_lo", "LOW"), step ("note_hi", "HIGH"), step ("root", "ROOT", C_MAIN), knob ("tune", "TUNE"), small ("bend", "BEND") } },
+		                    { "ENVELOPE", { knob ("attack", "ATTACK"), knob ("decay", "DECAY"), knob ("sustain", "SUSTAIN"), knob ("release", "RELEASE"),
+		                                    button ("obey_off", "NOTE OFF") } } });
+		m.rows.push_back ({ { "PLAY", { main_knob ("volume", "VOLUME"), knob ("min_volume", "MIN VOL"), small ("pan", "PAN"), step ("voices", "VOICES"),
 		                                small ("probability", "CHANCE", C_GREY), step ("channel", "MIDI CH") } } });
 		l.push_back (m);
 	}
@@ -421,6 +428,16 @@ JxPanel::JxPanel (std::shared_ptr<PluginInsert> pi, JxLayout const& l)
 				_cells.push_back (c);
 			}
 		}
+	}
+	if (Sampler::is_sampler (pi->plugin ())) {
+		/* the waveform: drop a sound on it, drag its start and end */
+		_start = lv2 ? pi->automation_control (Evoral::Parameter (PluginAutomation, 0, lv2->port_index ("start"))) : std::shared_ptr<AutomationControl> ();
+		_end   = lv2 ? pi->automation_control (Evoral::Parameter (PluginAutomation, 0, lv2->port_index ("end"))) : std::shared_ptr<AutomationControl> ();
+		std::vector<Gtk::TargetEntry> targets;
+		targets.push_back (Gtk::TargetEntry ("x-ardour/region.pbdids", Gtk::TARGET_SAME_APP));
+		targets.push_back (Gtk::TargetEntry ("text/uri-list"));
+		targets.push_back (Gtk::TargetEntry ("text/plain"));
+		drag_dest_set (targets, Gtk::DEST_DEFAULT_ALL, Gdk::ACTION_COPY);
 	}
 	pi->plugin ()->QueueDraw.connect (_connections, invalidator (*this), std::bind (&JxPanel::redraw, this), gui_context ());
 	pi->plugin ()->PropertyChanged.connect (_connections, invalidator (*this), std::bind (&JxPanel::redraw, this), gui_context ());
@@ -953,6 +970,39 @@ JxPanel::paint (cairo_t* cr)
 
 /* ---- interaction ---- */
 
+#define WAVE_X 16 /* the sampler draws its waveform with this margin (jx-smp.c, render) */
+
+/* the sampler's start or end handle at this position */
+std::shared_ptr<AutomationControl>
+JxPanel::wave_handle (double x, double y) const
+{
+	if (!_start || !_end || y < 24 || y > _display_h - 26) {
+		return std::shared_ptr<AutomationControl> ();
+	}
+	const double w  = _width - 2 * WAVE_X;
+	const double ds = fabs (x - (WAVE_X + w * _start->get_value () * 0.01));
+	const double de = fabs (x - (WAVE_X + w * _end->get_value () * 0.01));
+	if (std::min (ds, de) > 7) {
+		return std::shared_ptr<AutomationControl> ();
+	}
+	return ds < de ? _start : _end;
+}
+
+void
+JxPanel::on_drag_data_received (Glib::RefPtr<Gdk::DragContext> const& context, int, int, Gtk::SelectionData const& data, guint, guint time)
+{
+	bool ok = false;
+	if (data.get_target () == "x-ardour/region.pbdids") {
+		std::string const ids = data.get_data_as_string ();
+		std::shared_ptr<AudioRegion> r = std::dynamic_pointer_cast<AudioRegion> (RegionFactory::region_by_id (PBD::ID (ids.substr (0, ids.find (',')))));
+		ok = r && Sampler::load (_pi, r);
+	} else {
+		std::vector<std::string> paths;
+		ok = ARDOUR_UI_UTILS::convert_drop_to_paths (paths, data) && !paths.empty () && Sampler::load (_pi, paths.front ());
+	}
+	context->drag_finish (ok, false, time);
+}
+
 int
 JxPanel::cell_at (double x, double y, int* sub) const
 {
@@ -1033,6 +1083,11 @@ JxPanel::on_button_press_event (GdkEventButton* ev)
 	int       sub = 0;
 	const int i   = cell_at (ev->x, ev->y, &sub);
 	if (i < 0) {
+		_wave_drag = ev->button == 1 && ev->type == GDK_BUTTON_PRESS ? wave_handle (ev->x, ev->y) : std::shared_ptr<AutomationControl> ();
+		if (_wave_drag) {
+			_wave_drag->start_touch (timepos_t (_wave_drag->session ().transport_sample ()));
+			return true;
+		}
 		return false;
 	}
 	Cell& c = *_cells[i];
@@ -1091,6 +1146,11 @@ JxPanel::on_button_press_event (GdkEventButton* ev)
 bool
 JxPanel::on_button_release_event (GdkEventButton* ev)
 {
+	if (_wave_drag) {
+		_wave_drag->stop_touch (timepos_t (_wave_drag->session ().transport_sample ()));
+		_wave_drag.reset ();
+		return true;
+	}
 	if (_drag < 0) {
 		return false;
 	}
@@ -1122,6 +1182,20 @@ JxPanel::on_motion_notify_event (GdkEventMotion* ev)
 			c.ac->set_interface (f, false, PBD::Controllable::NoGroup);
 		}
 		return true;
+	}
+	if (_wave_drag) {
+		double pc = 100.0 * (ev->x - WAVE_X) / (_width - 2 * WAVE_X);
+		if (_wave_drag == _start) {
+			pc = std::min (pc, _end->get_value () - 0.1);
+		} else {
+			pc = std::max (pc, _start->get_value () + 0.1);
+		}
+		ParameterDescriptor const& d = _wave_drag->desc ();
+		_wave_drag->set_value (std::max ((double)d.lower, std::min ((double)d.upper, pc)), PBD::Controllable::NoGroup);
+		return true;
+	}
+	if (_start) {
+		get_window ()->set_cursor (wave_handle (ev->x, ev->y) ? Gdk::Cursor (Gdk::SB_H_DOUBLE_ARROW) : Gdk::Cursor ());
 	}
 	const int h = cell_at (ev->x, ev->y, 0);
 	if (h != _hover) {
@@ -1212,7 +1286,11 @@ JxPanel::load_sample (std::vector<const char*> const& patterns)
 			dialog.set_transient_for (*top);
 		}
 		if (dialog.run () == Gtk::RESPONSE_OK) {
-			p->set_property (d.first, Variant (Variant::PATH, dialog.get_filename ()));
+			if (Sampler::is_sampler (p)) {
+				Sampler::load (_pi, dialog.get_filename ());
+			} else {
+				p->set_property (d.first, Variant (Variant::PATH, dialog.get_filename ()));
+			}
 		}
 		return;
 	}
