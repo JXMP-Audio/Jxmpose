@@ -23,11 +23,8 @@
 #include <ydkmm/cursor.h>
 #include <pango/pangocairo.h>
 
-#include "pbd/stateful_diff_command.h"
-
-#include "ardour/chord_generator.h"
-#include "ardour/midi_region.h"
 #include "ardour/session.h"
+#include "ardour/song_harmony.h"
 
 #include "gtkmm2ext/keyboard.h"
 
@@ -91,12 +88,9 @@ int64_t                          ChordLane::_clip_span = 0;
 ChordLane::ChordLane (ChordPads& p)
 	: _pads (p)
 	, _session (0)
-	, _history (0)
-	, _origin (0)
-	, _r_start (0)
-	, _r_end (Beats::PPQN * 16)
-	, _bar_ticks (Beats::PPQN * 4)
-	, _first_bar (1)
+	, _end (Beats::PPQN * 16)
+	, _scroll (0, 0, 1, 40, 400, 1)
+	, _show (-1)
 	, _ppb (48 * UIConfiguration::instance ().get_ui_scale ())
 	, _playhead (-1)
 	, _sel (-1)
@@ -117,7 +111,8 @@ ChordLane::ChordLane (ChordPads& p)
 	add_events (Gdk::BUTTON_PRESS_MASK | Gdk::BUTTON_RELEASE_MASK | Gdk::POINTER_MOTION_MASK | Gdk::LEAVE_NOTIFY_MASK
 	            | Gdk::ENTER_NOTIFY_MASK | Gdk::SCROLL_MASK | Gdk::KEY_PRESS_MASK | Gdk::FOCUS_CHANGE_MASK);
 	set_can_focus (true);
-	set_size_request (600, lane_h ());
+	set_size_request (300, lane_h ());
+	_scroll.signal_value_changed ().connect (sigc::mem_fun (*this, &Gtk::Widget::queue_draw));
 	std::vector<Gtk::TargetEntry> targets;
 	targets.push_back (Gtk::TargetEntry (ChordPads::drag_target (), Gtk::TARGET_SAME_APP));
 	drag_dest_set (targets, Gtk::DEST_DEFAULT_DROP | Gtk::DEST_DEFAULT_HIGHLIGHT, Gdk::ACTION_COPY);
@@ -130,22 +125,25 @@ ChordLane::~ChordLane ()
 }
 
 void
-ChordLane::set_region (std::shared_ptr<MidiRegion> r)
+ChordLane::set_session (Session* se)
 {
 	_connections.drop_connections ();
-	_region = r;
-	_sel    = -1;
+	_session = se;
+	_sel     = -1;
+	_drag    = 0;
 	_selection.clear ();
-	if (_region) {
-		_region->PropertyChanged.connect (_connections, invalidator (*this), std::bind (&ChordLane::rebuild, this), gui_context ());
+	if (_session) {
+		_session->harmony ().ChordsChanged.connect (_connections, invalidator (*this), std::bind (&ChordLane::rebuild, this), gui_context ());
+		TempoMap::MapChanged.connect (_connections, invalidator (*this), std::bind (&ChordLane::tempo_map_changed, this), gui_context ());
 	}
 	rebuild ();
 }
 
-Beats
-ChordLane::source_beats (int64_t tick) const
+void
+ChordLane::tempo_map_changed ()
 {
-	return _region->absolute_time_to_source_beats (timepos_t (Beats::ticks (_origin + tick)));
+	TempoMap::fetch ();
+	rebuild ();
 }
 
 int
@@ -160,46 +158,19 @@ ChordLane::ruler_h ()
 	return (int) lrint (20 * UIConfiguration::instance ().get_ui_scale ());
 }
 
-int64_t
-ChordLane::lane_tick (int64_t source_ticks) const
-{
-	return _region->source_beats_to_absolute_beats (Beats::ticks (source_ticks)).to_ticks () - _origin;
-}
-
 void
 ChordLane::rebuild ()
 {
 	_blocks.clear ();
-	if (!_region) {
-		queue_resize_width ();
+	if (!_session) {
+		update_scroll ();
 		return;
 	}
-
-	TempoMap::SharedPtr        tm (TempoMap::use ());
-	timepos_t const            pos = _region->position ();
-	Temporal::MeterPoint const& meter (tm->meter_at (pos));
-	const int64_t              div = (Beats::PPQN * 4) / meter.note_value ();
-	_bar_ticks                     = meter.divisions_per_bar () * div;
-	BBT_Argument const bbt (tm->bbt_at (pos));
-	_first_bar = bbt.bars;
-	_origin    = pos.beats ().to_ticks () - ((bbt.beats - 1) * div + bbt.ticks * 4 / meter.note_value ());
-	_r_start   = pos.beats ().to_ticks () - _origin;
-	_r_end     = _region->end_position ().beats ().to_ticks () - _origin;
-
-	/* the chord events inside the region (the trim hides the others), each ending where the next starts */
-	std::vector<ChordTheory::Event> ev = ChordGenerator::region_events (_region);
-	for (size_t i = 0; i < ev.size (); ++i) {
+	for (auto const& e : _session->harmony ().chords ()) {
 		Block b;
-		b.start = lane_tick (ev[i].start);
-		b.end   = lane_tick (ev[i].start + ev[i].length);
-		if (i + 1 < ev.size ()) {
-			b.end = std::min (b.end, lane_tick (ev[i + 1].start));
-		}
-		b.end = std::min (b.end, _r_end);
-		if (b.start < _r_start || b.start >= _r_end || b.end <= b.start) {
-			continue;
-		}
-		b.chord   = ev[i].chord;
+		b.start   = e.start;
+		b.end     = e.start + e.length;
+		b.chord   = e.chord;
 		b.pitches = ChordTheory::chord_pitches (b.chord);
 		_blocks.push_back (b);
 	}
@@ -214,69 +185,123 @@ ChordLane::rebuild ()
 		}
 	}
 	_selection.swap (keep);
-	queue_resize_width ();
+	update_scroll ();
 }
 
 void
 ChordLane::commit (std::string const& what, std::vector<Block> blocks)
 {
-	if (!_region || !_history) {
+	if (!_session) {
 		return;
 	}
-	/* in time order; one chord per place (the later one in the list wins), none longer than up to the next */
+	/* in time order; one chord per place (the later one in the list wins) */
 	std::stable_sort (blocks.begin (), blocks.end (), [] (Block const& a, Block const& b) { return a.start < b.start; });
-	std::vector<Block> clean;
-	for (auto const& b : blocks) {
-		if (b.end - b.start < min_len || b.start >= _r_end) {
-			continue;
-		}
-		if (!clean.empty () && b.start - clean.back ().start < chord_slop) {
-			clean.back () = b;
-			continue;
-		}
-		clean.push_back (b);
-	}
-	/* the events outside the region (hidden by a trim) stay */
 	std::vector<ChordTheory::Event> ev;
-	for (auto const& e : ChordGenerator::region_events (_region)) {
-		const int64_t t = lane_tick (e.start);
-		if (t < _r_start || t >= _r_end) {
-			ev.push_back (e);
-		}
-	}
-	for (size_t i = 0; i < clean.size (); ++i) {
-		int64_t end = std::min (clean[i].end, _r_end);
-		if (i + 1 < clean.size ()) {
-			end = std::min (end, clean[i + 1].start);
+	for (auto const& b : blocks) {
+		if (b.end - b.start < min_len) {
+			continue;
 		}
 		ChordTheory::Event e;
-		e.start  = source_beats (std::max (_r_start, clean[i].start)).to_ticks ();
-		e.length = source_beats (end).to_ticks () - e.start;
-		e.chord  = clean[i].chord;
-		if (e.start >= 0 && e.length > 0) {
+		e.start  = std::max<int64_t> (0, b.start);
+		e.length = b.end - e.start;
+		e.chord  = b.chord;
+		if (!ev.empty () && e.start - ev.back ().start < chord_slop) {
+			ev.back () = e;
+		} else {
 			ev.push_back (e);
 		}
 	}
-	_history->begin_reversible_command (what);
-	_region->clear_changes ();
-	ChordGenerator::set_region_events (_region, ev);
-	_history->add_command (new PBD::StatefulDiffCommand (_region));
-	_history->commit_reversible_command ();
+	_session->edit_harmony (what, [&ev] (SongHarmony& h) { h.set_chords (ev); });
+	rebuild (); /* the signal comes later, the selection is set now */
+}
+
+/* ---- scrolling ---- */
+
+void
+ChordLane::update_scroll ()
+{
+	/* some empty bars after the last chord and the end of the song */
+	_end = _blocks.empty () ? 0 : _blocks.back ().end;
+	if (_session) {
+		_end = std::max (_end, _session->current_end ().beats ().to_ticks ());
+	}
+	_end += 32 * Beats::PPQN;
+
+	const double page = std::max (1, get_width ());
+	_scroll.set_upper (16 + (double) _end * _ppb / Beats::PPQN);
+	_scroll.set_page_size (std::min (page, _scroll.get_upper ()));
+	_scroll.set_page_increment (page * 0.8);
+	_scroll.set_step_increment (_ppb);
+	_scroll.set_value (std::max (0.0, std::min (_scroll.get_value (), _scroll.get_upper () - _scroll.get_page_size ())));
+	_scroll.changed ();
+	queue_draw ();
 }
 
 void
-ChordLane::queue_resize_width ()
+ChordLane::scroll_to (int64_t tick)
 {
-	const double w = tick_x (_r_end) + 40;
-	set_size_request ((int) std::max (300.0, w), lane_h ());
+	const double x = tick_x (tick);
+	if (x < 0 || x > get_width () * 0.8) {
+		const double v = _scroll.get_value () + x - get_width () * 0.2;
+		_scroll.set_value (std::max (0.0, std::min (v, _scroll.get_upper () - _scroll.get_page_size ())));
+	}
+}
+
+/** a drag at the edge of the widget goes on beyond it */
+void
+ChordLane::drag_scroll (double x)
+{
+	const double by = x < 0 ? x : (x > get_width () ? x - get_width () : 0);
+	if (by != 0) {
+		const double v = _scroll.get_value () + std::max (-_ppb, std::min (_ppb, by));
+		_scroll.set_value (std::max (0.0, std::min (v, _scroll.get_upper () - _scroll.get_page_size ())));
+	}
+}
+
+void
+ChordLane::show_tick (int64_t t)
+{
+	if (get_width () < 50) {
+		_show = t; /* once there is a size */
+		return;
+	}
+	_show = -1;
+	int i = -1;
+	for (size_t k = 0; k < _blocks.size (); ++k) {
+		if (t >= _blocks[k].start && t < _blocks[k].end) {
+			i = (int) k;
+		}
+	}
+	select_only (i);
+	scroll_to (t);
 	queue_draw ();
+}
+
+void
+ChordLane::on_size_allocate (Gtk::Allocation& a)
+{
+	Gtk::DrawingArea::on_size_allocate (a);
+	update_scroll ();
+	if (_show >= 0) {
+		show_tick (_show);
+	}
 }
 
 int64_t
 ChordLane::snap (int64_t t, bool fine) const
 {
-	const int64_t g = fine ? Beats::PPQN / 4 : Beats::PPQN; /* a beat, a sixteenth with Shift */
-	return ((t + (t >= 0 ? g / 2 : -g / 2)) / g) * g;
+	t = std::max<int64_t> (0, t);
+	if (fine) { /* a sixteenth with Shift */
+		const int64_t g = Beats::PPQN / 4;
+		return ((t + g / 2) / g) * g;
+	}
+	/* the beats of the time signature */
+	TempoMap::SharedPtr tm (TempoMap::use ());
+	timepos_t const     pos (Beats::ticks (t));
+	BBT_Argument const  bbt (tm->bbt_at (pos));
+	const int64_t       lo  = tm->quarters_at (BBT_Argument (bbt.reference (), bbt.round_down_to_beat ())).to_ticks ();
+	const int64_t       len = Beats::PPQN * 4 / tm->meter_at (pos).note_value ();
+	return t - lo < len / 2 ? lo : lo + len;
 }
 
 int
@@ -302,11 +327,8 @@ bool
 ChordLane::tick_timer ()
 {
 	int64_t ph = -1;
-	if (_session && _region) {
-		const int64_t t = timepos_t (_session->audible_sample ()).beats ().to_ticks () - _origin;
-		if (t >= _r_start && t <= _r_end) {
-			ph = t;
-		}
+	if (_session) {
+		ph = timepos_t (_session->audible_sample ()).beats ().to_ticks ();
 	}
 	if (ph != _playhead) {
 		_playhead = ph;
@@ -325,26 +347,25 @@ ChordLane::on_expose_event (GdkEventExpose* ev)
 
 	rgb (cr, 0x1e2023);
 	cairo_paint (cr);
-	/* the region's span */
-	rgb (cr, 0x26292d);
-	cairo_rectangle (cr, tick_x (_r_start), ruler_h (), tick_x (_r_end) - tick_x (_r_start), H - ruler_h ());
-	cairo_fill (cr);
-
 	/* ruler: bars and beats */
 	rgb (cr, 0x2c2f34);
 	cairo_rectangle (cr, 0, 0, get_width (), ruler_h ());
 	cairo_fill (cr);
-	const int64_t beat = Beats::PPQN;
-	for (int64_t t = (_r_start / beat) * beat; t <= _r_end; t += beat) {
-		const double x   = std::floor (tick_x (t)) + 0.5;
-		const bool   bar = t % _bar_ticks == 0;
-		rgb (cr, bar ? 0x4c5158 : 0x33363b);
-		cairo_move_to (cr, x, bar ? 4 : ruler_h () - 6);
-		cairo_line_to (cr, x, H);
-		cairo_set_line_width (cr, 1);
-		cairo_stroke (cr);
-		if (bar) {
-			show_text (cr, *this, std::to_string (_first_bar + (int) (t / _bar_ticks)), "Sans 8", x + 3, ruler_h () / 2.0, 40, 0x9aa3ad, false);
+	{
+		TempoMap::SharedPtr tm (TempoMap::use ());
+		TempoMapPoints      grid;
+		tm->get_grid (grid, tm->superclock_at (Beats::ticks (std::max<int64_t> (0, x_tick (0) - Beats::PPQN * 4))), tm->superclock_at (Beats::ticks (std::max<int64_t> (0, x_tick (get_width ())))), 0);
+		for (auto const& p : grid) {
+			const double x   = std::floor (tick_x (p.beats ().to_ticks ())) + 0.5;
+			const bool   bar = p.bbt ().is_bar ();
+			rgb (cr, bar ? 0x4c5158 : 0x33363b);
+			cairo_move_to (cr, x, bar ? 4 : ruler_h () - 6);
+			cairo_line_to (cr, x, H);
+			cairo_set_line_width (cr, 1);
+			cairo_stroke (cr);
+			if (bar) {
+				show_text (cr, *this, std::to_string (p.bbt ().bars), "Sans 8", x + 3, ruler_h () / 2.0, 40, 0x9aa3ad, false);
+			}
 		}
 	}
 
@@ -364,6 +385,9 @@ ChordLane::on_expose_event (GdkEventExpose* ev)
 			}
 		}
 		const double x0 = tick_x (s) + 1, x1 = tick_x (e) - 1;
+		if (x1 < 0 || x0 > get_width ()) {
+			continue;
+		}
 		const bool   sel = is_sel ((int) i);
 		cairo_pattern_t* g = cairo_pattern_create_linear (0, top, 0, top + bh);
 		const uint32_t   c0 = sel ? 0x6b7fa0 : ((int) i == _hover ? 0x585c63 : 0x4d5056);
@@ -404,7 +428,7 @@ ChordLane::on_expose_event (GdkEventExpose* ev)
 
 	/* the rubber band */
 	if (_drag == 5 && _dragged) {
-		const double x = std::min (_drag_x0, _band_x1), w = std::abs (_band_x1 - _drag_x0);
+		const double x = std::min (_drag_x0, _band_x1) - _scroll.get_value (), w = std::abs (_band_x1 - _drag_x0);
 		const double y = std::max ((double) ruler_h (), std::min (_band_y0, _band_y1));
 		const double h = std::min (H, std::max (_band_y0, _band_y1)) - y;
 		cairo_rectangle (cr, x + 0.5, y + 0.5, w, h);
@@ -427,7 +451,7 @@ ChordLane::on_expose_event (GdkEventExpose* ev)
 	}
 
 	if (_blocks.empty ()) {
-		show_text (cr, *this, std::string ("<i>") + _("Drag pads or chords of the circle here") + "</i>", "Sans 10", tick_x (_r_start) + 10,
+		show_text (cr, *this, std::string ("<i>") + _("Drag pads or chords of the circle here") + "</i>", "Sans 10", tick_x (0) + 10,
 		      ruler_h () + (H - ruler_h ()) / 2, 400, 0x7c838c, false);
 	}
 
@@ -448,15 +472,12 @@ bool
 ChordLane::on_button_press_event (GdkEventButton* ev)
 {
 	grab_focus ();
-	if (ev->button != 1 || !_region) {
+	if (ev->button != 1 || !_session) {
 		return false;
 	}
 	if (ev->y < ruler_h ()) {
 		/* the ruler moves the playhead */
-		if (_session) {
-			timepos_t const p (Beats::ticks (std::max<int64_t> (0, _origin + snap (x_tick (ev->x), true))));
-			_session->request_locate (p.samples ());
-		}
+		_session->request_locate (timepos_t (Beats::ticks (snap (x_tick (ev->x), true))).samples ());
 		_drag = 4;
 		return true;
 	}
@@ -482,7 +503,7 @@ ChordLane::on_button_press_event (GdkEventButton* ev)
 		}
 		_band_base = _selection;
 		_drag      = 5;
-		_drag_x0   = _band_x1 = ev->x;
+		_drag_x0   = _band_x1 = ev->x + _scroll.get_value ();
 		_band_y0   = _band_y1 = ev->y;
 		_dragged   = false;
 	} else if (toggle) {
@@ -506,7 +527,7 @@ ChordLane::on_button_press_event (GdkEventButton* ev)
 	if (b >= 0) {
 		_drag       = edge < 0 ? 2 : (edge > 0 ? 3 : 1);
 		_drag_block = b;
-		_drag_x0    = ev->x;
+		_drag_x0    = ev->x + _scroll.get_value ();
 		_drag_delta = 0;
 		_dragged    = false;
 		_pads.play_notes (_blocks[b].pitches);
@@ -523,11 +544,16 @@ ChordLane::on_motion_notify_event (GdkEventMotion* ev)
 	if (_drag == 4) {
 		return true;
 	}
+	if (_drag) {
+		drag_scroll (ev->x);
+	}
+	const double song_x = ev->x + _scroll.get_value ();
 	if (_drag == 5) {
-		_band_x1 = ev->x;
+		_band_x1 = song_x;
 		_band_y1 = ev->y;
-		_dragged = _dragged || std::abs (ev->x - _drag_x0) > 3;
-		const int64_t a = x_tick (std::min (_drag_x0, _band_x1)), z = x_tick (std::max (_drag_x0, _band_x1));
+		_dragged = _dragged || std::abs (song_x - _drag_x0) > 3;
+		const int64_t a = x_tick (std::min (_drag_x0, _band_x1) - _scroll.get_value ());
+		const int64_t z = x_tick (std::max (_drag_x0, _band_x1) - _scroll.get_value ());
 		_selection      = _band_base;
 		for (size_t i = 0; i < _blocks.size (); ++i) {
 			if (_blocks[i].end > a && _blocks[i].start < z) {
@@ -546,7 +572,7 @@ ChordLane::on_motion_notify_event (GdkEventMotion* ev)
 	}
 	if (_drag && _drag_block >= 0) {
 		const bool    fine = ev->state & GDK_SHIFT_MASK;
-		const int64_t raw  = (int64_t) ((ev->x - _drag_x0) * Beats::PPQN / _ppb);
+		const int64_t raw  = (int64_t) ((song_x - _drag_x0) * Beats::PPQN / _ppb);
 		Block const&  b    = _blocks[_drag_block];
 		int64_t       d;
 		if (_drag == 3) {
@@ -554,15 +580,15 @@ ChordLane::on_motion_notify_event (GdkEventMotion* ev)
 		} else {
 			d = snap (b.start + raw, fine) - b.start;
 			if (_drag == 1) {
-				/* none of the dragged chords goes before the region */
+				/* none of the dragged chords goes before the start */
 				for (size_t i = 0; i < _blocks.size (); ++i) {
 					if (drags ((int) i)) {
-						d = std::max (d, _r_start - _blocks[i].start);
+						d = std::max (d, -_blocks[i].start);
 					}
 				}
 			}
 		}
-		if (std::abs (ev->x - _drag_x0) > 3) {
+		if (std::abs (song_x - _drag_x0) > 3) {
 			_dragged = true;
 		}
 		if (d != _drag_delta || _dragged) {
@@ -634,15 +660,17 @@ ChordLane::on_leave_notify_event (GdkEventCrossing*)
 bool
 ChordLane::on_scroll_event (GdkEventScroll* ev)
 {
+	const bool up = ev->direction == GDK_SCROLL_UP || ev->direction == GDK_SCROLL_LEFT;
 	if (!(ev->state & GDK_CONTROL_MASK)) {
-		return false; /* the scrolled window scrolls */
+		const double v = _scroll.get_value () + (up ? -1 : 1) * get_width () / 8.0;
+		_scroll.set_value (std::max (0.0, std::min (v, _scroll.get_upper () - _scroll.get_page_size ())));
+		return true;
 	}
-	if (ev->direction == GDK_SCROLL_UP) {
-		_ppb = std::min (400.0 * UIConfiguration::instance ().get_ui_scale (), _ppb * 1.25);
-	} else if (ev->direction == GDK_SCROLL_DOWN) {
-		_ppb = std::max (8.0, _ppb / 1.25);
-	}
-	queue_resize_width ();
+	/* zoom; the place under the mouse stays there */
+	const int64_t at = x_tick (ev->x);
+	_ppb = up ? std::min (400.0 * UIConfiguration::instance ().get_ui_scale (), _ppb * 1.25) : std::max (4.0, _ppb / 1.25);
+	update_scroll ();
+	_scroll.set_value (std::max (0.0, std::min (_scroll.get_value () + tick_x (at) - ev->x, _scroll.get_upper () - _scroll.get_page_size ())));
 	return true;
 }
 
@@ -670,6 +698,7 @@ ChordLane::handle_key (GdkEventKey* ev)
 		const int i = _sel < 0 ? (key == GDK_KEY_Left ? (int) _blocks.size () - 1 : 0)
 		                       : std::max (0, std::min ((int) _blocks.size () - 1, _sel + (key == GDK_KEY_Left ? -1 : 1)));
 		select_only (i);
+		scroll_to (_blocks[i].start);
 		_pads.play_notes (_blocks[i].pitches);
 		Glib::signal_timeout ().connect_once ([this] () { _pads.silence (); }, 500);
 	} else if (key == GDK_KEY_Escape && !_selection.empty ()) {
@@ -696,7 +725,7 @@ ChordLane::handle_key (GdkEventKey* ev)
 			at = selection_end ();
 		}
 		if (at < 0) {
-			at = _playhead >= 0 ? snap (_playhead, true) : _r_start;
+			at = _playhead >= 0 ? snap (_playhead, true) : 0;
 		}
 		paste (_clipboard, _clip_span, at, _("paste chords"));
 	} else if (ctrl && key == GDK_KEY_d && !_selection.empty ()) {
@@ -781,13 +810,10 @@ ChordLane::copy_selection (std::vector<ClipChord>& out, int64_t& span) const
 void
 ChordLane::paste (std::vector<ClipChord> const& clip, int64_t span, int64_t at, std::string const& what)
 {
-	if (!_region || !_history || clip.empty ()) {
+	if (!_session || clip.empty ()) {
 		return;
 	}
-	at = std::max (_r_start, at);
-	if (at >= _r_end) {
-		return;
-	}
+	at = std::max<int64_t> (0, at);
 	/* the chords where the pasted ones go are replaced */
 	std::vector<Block> nb;
 	for (auto const& b : _blocks) {
@@ -803,11 +829,9 @@ ChordLane::paste (std::vector<ClipChord> const& clip, int64_t span, int64_t at, 
 	for (auto const& c : clip) {
 		Block b;
 		b.start = at + c.off;
-		b.end   = std::min (b.start + c.len, _r_end);
+		b.end   = b.start + c.len;
 		b.chord = c.chord;
-		if (b.start < _r_end) {
-			nb.push_back (b);
-		}
+		nb.push_back (b);
 	}
 	commit (what, nb);
 	select_starting (at, at + span);
@@ -831,7 +855,7 @@ ChordLane::on_focus_out_event (GdkEventFocus* ev)
 void
 ChordLane::apply_drag ()
 {
-	if (!_region || !_history || _drag_block < 0 || _drag_block >= (int) _blocks.size ()) {
+	if (!_session || _drag_block < 0 || _drag_block >= (int) _blocks.size ()) {
 		return;
 	}
 	std::vector<Block>   moved, rest;
@@ -885,7 +909,7 @@ ChordLane::apply_drag ()
 void
 ChordLane::delete_selected ()
 {
-	if (!_region || !_history || _selection.empty ()) {
+	if (!_session || _selection.empty ()) {
 		return;
 	}
 	std::vector<Block> nb;
@@ -906,14 +930,11 @@ ChordLane::delete_selected ()
 void
 ChordLane::insert_chord (ChordTheory::Chord const& c, int64_t tick, int64_t len)
 {
-	if (!_region || !_history) {
+	if (!_session) {
 		return;
 	}
-	tick = std::max (_r_start, tick);
-	if (tick >= _r_end) {
-		return;
-	}
-	len = std::max<int64_t> (min_len, std::min (len, _r_end - tick));
+	tick = std::max<int64_t> (0, tick);
+	len  = std::max (min_len, len);
 	std::vector<Block> nb;
 	bool               replaced = false;
 	for (auto const& b : _blocks) {
@@ -945,6 +966,7 @@ ChordLane::insert_chord (ChordTheory::Chord const& c, int64_t tick, int64_t len)
 	}
 	commit (string_compose (_("add chord %1"), ChordPads::chord_name (c)), nb);
 	select_starting (tick, tick + 1);
+	scroll_to (tick);
 	/* the new chord is selected: Ctrl+C / Ctrl+V must reach the lane now, not the editor
 	 * (which would copy the whole region and paste it as a new layer) */
 	grab_focus ();
@@ -954,23 +976,15 @@ ChordLane::insert_chord (ChordTheory::Chord const& c, int64_t tick, int64_t len)
 void
 ChordLane::insert_at_playhead (ChordTheory::Chord const& c, int64_t len)
 {
-	if (!_session || !_region) {
-		return;
+	if (_session) {
+		insert_chord (c, snap (timepos_t (_session->audible_sample ()).beats ().to_ticks (), false), len);
 	}
-	int64_t t = timepos_t (_session->audible_sample ()).beats ().to_ticks () - _origin;
-	if (t < _r_start || t >= _r_end) {
-		t = _r_start;
-	}
-	insert_chord (c, snap (t, false), len);
 }
 
 void
 ChordLane::append_chord (ChordTheory::Chord const& c, int64_t len)
 {
-	if (!_region) {
-		return;
-	}
-	int64_t t = _r_start;
+	int64_t t = 0;
 	for (auto const& b : _blocks) {
 		t = std::max (t, b.end);
 	}

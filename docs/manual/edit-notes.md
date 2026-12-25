@@ -35,4 +35,4 @@ Unused Sources* moves the ones no region uses any more to the wastebasket.
 
 ---
 
-[‹ The chord track](chord-track.md) · [Contents](README.md) · [Mixing ›](mixing.md)
+[‹ Chords and scale](chord-track.md) · [Contents](README.md) · [Mixing ›](mixing.md)

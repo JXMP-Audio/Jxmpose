@@ -106,7 +106,7 @@ MidiPort::get_midi_buffer (pframes_t nframes)
 
 		void* buffer = port_engine.get_buffer (_port_handle, nframes);
 		const pframes_t event_count = port_engine.get_midi_event_count (buffer);
-		MusicalKey const * key (_scale_provider ? _scale_provider->key() : nullptr);
+		MusicalKey const * key (_scale_provider ? _scale_provider->current_key() : nullptr);
 
 		/* suck all MIDI events for this cycle of nframes from
 		   the MIDI port buffer into our MidiBuffer.
@@ -132,15 +132,10 @@ MidiPort::get_midi_buffer (pframes_t nframes)
 
 				note_number = buf[1];
 
-				if (key && !key->in_key (buf[1])) {
+				note_number = _note_conformer.conform (key, key ? _scale_provider->key_enforcement_policy () : KeyEnforcementPolicy (0), buf);
 
-					int new_note = key->conform_midi_note (note_number, _scale_provider->key_enforcement_policy());
-
-					if (new_note < 0) {
-						continue;
-					} else {
-						note_number = new_note;
-					}
+				if (note_number < 0) {
+					continue;
 				}
 			}
 

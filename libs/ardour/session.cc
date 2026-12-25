@@ -123,6 +123,7 @@
 #include "ardour/session_playlists.h"
 #include "ardour/session_route.h"
 #include "ardour/smf_source.h"
+#include "ardour/song_harmony.h"
 #include "ardour/solo_isolate_control.h"
 #include "ardour/source_factory.h"
 #include "ardour/speakers.h"
@@ -287,6 +288,7 @@ Session::Session (AudioEngine &eng,
 	, _butler (new Butler (*this))
 	, _transport_fsm (new TransportFSM (*this))
 	, _locations (new Locations (*this))
+	, _harmony (new SongHarmony)
 	, _ignore_skips_updates (false)
 	, _rt_thread_active (false)
 	, _rt_emit_pending (false)
@@ -383,7 +385,8 @@ Session::Session (AudioEngine &eng,
 	_seek_counter.store (0);
 	_butler_seek_counter.store (0);
 
-	ScaleProvider::set_key (new MusicalKey (60, _("Major")));
+	_harmony->ScalesChanged.connect_same_thread (*this, [this] () { set_dirty (); ScaleProvider::send_change (Properties::musical_mode); });
+	_harmony->ChordsChanged.connect_same_thread (*this, [this] () { set_dirty (); });
 
 	created_with = string_compose ("%1 %2", PROGRAM_NAME, revision);
 
@@ -880,6 +883,7 @@ Session::destroy ()
 	delete _mmc; _mmc = 0;
 	delete _midi_ports; _midi_ports = 0;
 	delete _locations; _locations = 0;
+	delete _harmony; _harmony = 0;
 
 	delete midi_clock;
 
@@ -7911,6 +7915,16 @@ Session::cut_copy_section (timepos_t const& start_, timepos_t const& end_, timep
 		_locations->cut_copy_section (start, end, to, op);
 		XMLNode &after = _locations->get_state();
 		add_command (new MementoCommand<Locations> (*_locations, &before, &after));
+	}
+
+	{
+		/* in beats of the tempo map as it was */
+		XMLNode& before = _harmony->get_state ();
+		if (_harmony->section_edit (start.beats ().to_ticks (), end.beats ().to_ticks (), to.beats ().to_ticks (), op)) {
+			add_command (new MementoCommand<SongHarmony> (*_harmony, &before, &_harmony->get_state ()));
+		} else {
+			delete &before;
+		}
 	}
 
 	TempoMap::WritableSharedPtr wmap = TempoMap::write_copy ();

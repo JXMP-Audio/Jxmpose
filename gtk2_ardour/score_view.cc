@@ -672,7 +672,7 @@ ScoreView::rebuild ()
 					_fifths = f;
 				}
 			}
-			MusicalKey const* key = _track ? _track->key () : 0;
+			MusicalKey const* key = _track ? _track->key_at (_region->position ()) : 0;
 			if (_key_hint) {
 				/* the key set for the region (Chord Pads): the major key holding most of its scale
 				 * (C dorian: B flat major, C harmonic minor: E flat major), the fewest accidentals on a tie */

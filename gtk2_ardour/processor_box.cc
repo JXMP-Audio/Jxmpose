@@ -56,6 +56,7 @@
 #include "ardour/amp.h"
 #include "ardour/audio_track.h"
 #include "ardour/audioengine.h"
+#include "ardour/chord_player.h"
 #ifdef HAVE_BEATBOX
 #include "ardour/beatbox.h"
 #endif
@@ -84,6 +85,7 @@
 #include "actions.h"
 #include "ardour_dialog.h"
 #include "ardour_ui.h"
+#include "chord_player_window.h"
 #include "gui_thread.h"
 #include "io_selector.h"
 #include "jx_plugin_ui.h"
@@ -2488,6 +2490,7 @@ ProcessorBox::show_processor_menu (int arg)
 
 	ActionManager::get_action (X_("ProcessorMenu"), "newplugin")->set_sensitive (!_route->is_surround_master ());
 	ActionManager::get_action (X_("ProcessorMenu"), "newinsert")->set_sensitive (!_route->is_monitor () && !_route->is_foldbackbus () && !_route->is_surround_master ());
+	ActionManager::get_action (X_("ProcessorMenu"), "newchordplayer")->set_sensitive (_route->n_inputs ().n_midi () > 0 && !_route->is_singleton () && !_route->chord_player ());
 	ActionManager::get_action (X_("ProcessorMenu"), "newsend")->set_sensitive (!_route->is_monitor () && !_route->is_foldbackbus () && !_route->is_surround_master ());
 
 	ProcessorEntry* single_selection = 0;
@@ -3144,6 +3147,8 @@ ProcessorBox::maybe_add_processor_to_ui_list (std::weak_ptr<Processor> w)
 		have_ui = true;
 	} else if (std::dynamic_pointer_cast<PortInsert> (p)) {
 		have_ui = true;
+	} else if (std::dynamic_pointer_cast<ChordPlayer> (p)) {
+		have_ui = true;
 	} else if (std::dynamic_pointer_cast<Send> (p)) {
 		if (!std::dynamic_pointer_cast<InternalSend> (p)) {
 			have_ui = true;
@@ -3264,6 +3269,7 @@ ProcessorBox::add_processor_to_display (std::weak_ptr<Processor> p)
 
 	std::shared_ptr<Send> send = std::dynamic_pointer_cast<Send> (processor);
 	std::shared_ptr<PortInsert> ext = std::dynamic_pointer_cast<PortInsert> (processor);
+	std::shared_ptr<ChordPlayer> chord_player = std::dynamic_pointer_cast<ChordPlayer> (processor);
 #ifdef HAVE_BEATBOX
 	std::shared_ptr<BeatBox> bb = std::dynamic_pointer_cast<BeatBox> (processor);
 #endif
@@ -3273,9 +3279,9 @@ ProcessorBox::add_processor_to_display (std::weak_ptr<Processor> p)
 	//faders and meters are not deletable, copy/paste-able, so they shouldn't be selectable
 
 #ifdef HAVE_BEATBOX
-	if (!send && !plugin_insert && !ext && !stub && !bb && !sursend) {
+	if (!send && !plugin_insert && !ext && !chord_player && !stub && !bb && !sursend) {
 #else
-	if (!send && !plugin_insert && !ext && !stub && !sursend) {
+	if (!send && !plugin_insert && !ext && !chord_player && !stub && !sursend) {
 #endif
 		e->set_selectable(false);
 	}
@@ -3569,6 +3575,7 @@ ProcessorBox::can_cut () const
 	for (vector<std::shared_ptr<Processor> >::const_iterator i = sel.begin (); i != sel.end (); ++i) {
 
 		if (std::dynamic_pointer_cast<PluginInsert>((*i)) != 0 ||
+		    (std::dynamic_pointer_cast<ChordPlayer>((*i)) != 0) ||
 		    (std::dynamic_pointer_cast<Send>((*i)) != 0) ||
 		    (std::dynamic_pointer_cast<Return>((*i)) != 0)) {
 			return true;
@@ -3630,6 +3637,7 @@ ProcessorBox::cut_processors (const ProcSelection& to_be_removed)
 	for (ProcSelection::const_iterator i = to_be_removed.begin(); i != to_be_removed.end(); ++i) {
 		// Cut only plugins, sends and returns
 		if (std::dynamic_pointer_cast<PluginInsert>((*i)) != 0 ||
+		    (std::dynamic_pointer_cast<ChordPlayer>((*i)) != 0) ||
 		    (std::dynamic_pointer_cast<Send>((*i)) != 0) ||
 		    (std::dynamic_pointer_cast<Return>((*i)) != 0)) {
 
@@ -3669,6 +3677,7 @@ ProcessorBox::copy_processors (const ProcSelection& to_be_copied)
 	for (ProcSelection::const_iterator i = to_be_copied.begin(); i != to_be_copied.end(); ++i) {
 		// Copy only plugins, sends, returns
 		if (std::dynamic_pointer_cast<PluginInsert>((*i)) != 0 ||
+		    (std::dynamic_pointer_cast<ChordPlayer>((*i)) != 0) ||
 		    (std::dynamic_pointer_cast<Send>((*i)) != 0) ||
 		    (std::dynamic_pointer_cast<Return>((*i)) != 0)) {
 			node->add_child_nocopy ((*i)->get_state());
@@ -3927,6 +3936,21 @@ ProcessorBox::paste_processor_state (const XMLNodeList& nlist, std::shared_ptr<P
 				}
 
 				p.reset (pi);
+
+			} else if (type->value() == "chordplayer") {
+
+				if (_route->chord_player () || _route->n_inputs ().n_midi () == 0) {
+					continue; /* one is enough, and there must be MIDI */
+				}
+
+				XMLNode n (**niter);
+				p.reset (new ChordPlayer (*_session));
+
+				PBD::Stateful::ForceIDRegeneration force_ids;
+				if (p->set_state (n, Stateful::current_state_version)) {
+					return;
+				}
+
 			} else if (type->value() == "beatbox") {
 				/* XXX do something */
 			} else {
@@ -4142,7 +4166,8 @@ ProcessorBox::processor_can_be_edited (std::shared_ptr<Processor> processor)
 	if (std::dynamic_pointer_cast<Send> (processor) ||
 	    std::dynamic_pointer_cast<Return> (processor) ||
 	    std::dynamic_pointer_cast<PluginInsert> (processor) ||
-	    std::dynamic_pointer_cast<PortInsert> (processor)
+	    std::dynamic_pointer_cast<PortInsert> (processor) ||
+	    std::dynamic_pointer_cast<ChordPlayer> (processor)
 #ifdef HAVE_BEATBOX
 	    || std::dynamic_pointer_cast<BeatBox> (processor)
 #endif
@@ -4266,6 +4291,15 @@ ProcessorBox::get_editor_window (std::shared_ptr<Processor> processor, bool use_
 
 		gidget = plugin_ui;
 
+	} else if (std::shared_ptr<ChordPlayer> cp = std::dynamic_pointer_cast<ChordPlayer> (processor)) {
+
+		gidget = get_processor_ui (cp);
+
+		if (!gidget) {
+			gidget = new ChordPlayerWindow (_session, _route, cp);
+			set_processor_ui (cp, gidget);
+		}
+
 	} else if ((port_insert = std::dynamic_pointer_cast<PortInsert> (processor)) != 0) {
 
 		if (!ARDOUR_UI_UTILS::engine_is_running ()) {
@@ -4347,6 +4381,11 @@ ProcessorBox::register_actions ()
 	act = ActionManager::register_action (processor_box_actions, X_("newinsert"), _("New Insert"),
 			sigc::ptr_fun (ProcessorBox::rb_choose_insert));
 	ActionManager::engine_sensitive_actions.push_back (act);
+	ActionManager::register_action (processor_box_actions, X_("newchordplayer"), _("New Chord Player"), [] () {
+		if (_current_processor_box && _current_processor_box->_route) {
+			_current_processor_box->_route->add_chord_player ();
+		}
+	});
 	act = ActionManager::register_action (processor_box_actions, X_("newsend"), _("New External Send ..."),
 			sigc::ptr_fun (ProcessorBox::rb_choose_send));
 	ActionManager::engine_sensitive_actions.push_back (act);

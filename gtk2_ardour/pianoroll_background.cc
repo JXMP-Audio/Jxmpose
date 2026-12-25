@@ -22,10 +22,12 @@
 
 #include "ardour/smf_source.h"
 #include "ardour/midi_region.h"
+#include "ardour/midi_track.h"
 
 #include "midi_view.h"
 #include "pianoroll.h"
 #include "pianoroll_background.h"
+#include "pianoroll_midi_view.h"
 
 PianorollMidiBackground::PianorollMidiBackground (ArdourCanvas::Item* parent, Pianoroll& pr)
 	: MidiViewBackground (parent, pr)
@@ -101,4 +103,15 @@ std::shared_ptr<ARDOUR::MidiTrack>
 PianorollMidiBackground::midi_track() const
 {
 	return pianoroll.midi_track();
+}
+
+/** the scale of the song can change: the one where the edited region starts */
+std::vector<std::pair<double, ARDOUR::MusicalKey const*>>
+PianorollMidiBackground::lines_keys () const
+{
+	MidiView const* v = pianoroll.midi_view ();
+	if (v && v->midi_region ()) {
+		return { { 0., midi_track ()->key_at (v->midi_region ()->position ()) } };
+	}
+	return { { 0., midi_track ()->key () } };
 }

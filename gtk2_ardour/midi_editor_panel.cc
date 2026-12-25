@@ -21,9 +21,11 @@
 
 #include "pbd/compose.h"
 
+#include "ardour/scale.h"
+#include "ardour/session.h"
+#include "ardour/song_harmony.h"
 #include "ardour/midi_region.h"
 #include "ardour/midi_track.h"
-#include "ardour/session.h"
 
 #include "canvas/canvas.h"
 
@@ -32,8 +34,8 @@
 
 #include "ardour_ui.h"
 #include "gui_object.h"
+#include "gui_thread.h"
 #include "midi_editor_panel.h"
-#include "chord_editor_panel.h"
 #include "pianoroll_midi_view.h"
 #include "pianoroll.h"
 #include "ui_config.h"
@@ -429,6 +431,9 @@ MidiEditorPanel::~MidiEditorPanel ()
 void
 MidiEditorPanel::set_session (ARDOUR::Session* s)
 {
+	if (!s) {
+		_key_connections.drop_connections ();
+	}
 	_pianoroll->set_session (s);
 }
 
@@ -438,18 +443,19 @@ MidiEditorPanel::set_show_source (bool yn)
 	_pianoroll->set_show_source (yn);
 }
 
-/* the key set in the Chord Editor of a region (kept in the session's GUI state) gives the score its key signature */
+/* the scale of the song (or the one of the track) gives the score its key signature; with none set the score
+ * finds the key from the notes */
 void
 MidiEditorPanel::load_region_key ()
 {
-	int root, scale;
-	if (!_region || !ChordEditorPanel::load_key (_region, root, scale)) {
-		score_view.set_key_hint (0);
-		return;
-	}
 	uint16_t m = 0;
-	for (int i = 0; i < 7; ++i) {
-		m |= 1 << ((root + ChordTheory::scales[scale].st[i]) % 12);
+	if (_region && _track && (_track->own_scale () || _region->session ().harmony ().has_scales ())) {
+		MusicalKey const* k = _track->key_at (_region->position ());
+		for (int pc = 0; pc < 12; ++pc) {
+			if (k->in_key (60 + pc)) {
+				m |= 1 << pc;
+			}
+		}
 	}
 	score_view.set_key_hint (m);
 }
@@ -467,6 +473,21 @@ MidiEditorPanel::set_region (std::shared_ptr<MidiTrack> track, std::shared_ptr<M
 	_pianoroll->set_region (region);
 	_region = region;
 	_track  = track;
+	_key_connections.drop_connections ();
+	if (_track) {
+		_track->PropertyChanged.connect (_key_connections, invalidator (*this), [this] (PBD::PropertyChange const& c) {
+			if (c.contains (ARDOUR::Properties::musical_mode)) {
+				load_region_key ();
+			}
+		}, gui_context ());
+	}
+	if (_region) {
+		_region->PropertyChanged.connect (_key_connections, invalidator (*this), [this] (PBD::PropertyChange const& c) {
+			if (c.contains (ARDOUR::Properties::length)) { /* sent for moves, too */
+				load_region_key ();
+			}
+		}, gui_context ());
+	}
 	load_region_key ();
 	score_view.set_track (track);
 	if (_mode == ScoreEditor) {

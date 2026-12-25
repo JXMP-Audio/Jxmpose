@@ -22,7 +22,9 @@
 
 #include "pbd/configuration.h"
 
+#include "ardour/scale.h"
 #include "ardour/session.h"
+#include "ardour/song_harmony.h"
 #include "ardour/transport_master_manager.h"
 
 #include "actions.h"
@@ -398,6 +400,11 @@ SessionOptionEditor::SessionOptionEditor (Session* s)
 	scale_widget = new ScaleBox (_("Session"), false); /* no remove scale, because this is the Session */
 	scale_widget->show ();
 	scale_widget->set (_session->key());
+	_session->harmony ().ScalesChanged.connect (_scale_connection, invalidator (*this), [this] () {
+		if (_session) {
+			scale_widget->set (_session->key ());
+		}
+	}, gui_context ());
 
 	Gtk::Button* sb = Gtk::manage (new Gtk::Button (_("Use this scale")));
 	sb->signal_clicked().connect ([this]() { scale_change (); });
@@ -499,7 +506,14 @@ void
 SessionOptionEditor::scale_change ()
 {
 	ARDOUR::MusicalKey* key = scale_widget->get();
-	_session->set_key (key);
+	if (!key || !_session) {
+		delete key;
+		return;
+	}
+	MusicalKey const k (*key);
+	delete key;
+	/* the entry at the start of the song, see the Scale row for changes later on */
+	_session->edit_harmony (_("change scale"), [&k] (SongHarmony& h) { h.set_scale_at (0, k); });
 }
 
 void

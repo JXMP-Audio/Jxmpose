@@ -38,7 +38,6 @@ class RoutePropertiesBox;
 class SlotPropertiesBox;
 class MidiEditorPanel;
 class MiniMixer;
-class ChordEditorPanel;
 
 class SelectionPropertiesBox : public Gtk::HBox, public ARDOUR::SessionHandlePtr
 {
@@ -74,7 +73,6 @@ private:
 	RegionFxPropertiesBox* _region_fx_box;
 	DispositionMask _disposition;
 	MidiEditorPanel*        _midi_editor;
-	ChordEditorPanel*       _chord_editor; ///< a region of a chord track is selected
 	int                     _midi_editor_mode; ///< MidiEditorPanel::EditorMode, kept while the panel is rebuilt
 
 	PBD::ScopedConnection _region_connection;

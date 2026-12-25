@@ -177,6 +177,7 @@ class Route;
 class RouteGroup;
 class RTTaskList;
 class SMFSource;
+class SongHarmony;
 class Send;
 class SceneChanger;
 class SessionDirectory;
@@ -558,6 +559,20 @@ public:
 	/* Locations */
 
 	Locations *locations() { return _locations; }
+
+	/** the chords and the scale of the song */
+	SongHarmony& harmony () const { return *_harmony; }
+
+	/* the key of the song (ScaleProvider): what tracks without a scale of their own use */
+	MusicalKey const* key () const; ///< at the start
+	MusicalKey const* key_at (Temporal::timepos_t const&) const;
+	MusicalKey const* current_key () const;
+	void              set_key (MusicalKey const*); ///< at the start; takes the key
+
+	/** change the chords or scales of the song as one undo step; nothing happens if they stay the same */
+	void edit_harmony (std::string const& name, std::function<void (SongHarmony&)> const&);
+	/** what became of the chord tracks of an older session when it was loaded, empty if there were none */
+	std::string const& chord_track_report () const { return _chord_track_report; }
 
 	PBD::Signal<void(Location*)>    auto_loop_location_changed;
 	PBD::Signal<void(Location*)>    auto_punch_location_changed;
@@ -1744,6 +1759,10 @@ private:
 	void schedule_capture_buffering_adjustment ();
 
 	Locations*       _locations;
+	SongHarmony*     _harmony;
+	std::string      _chord_track_report;
+	bool             _chord_tracks_converted = false; ///< the file on disk is still the old one
+	void convert_chord_tracks ();
 	void location_added (Location*);
 	void location_removed (Location*);
 	void locations_changed ();

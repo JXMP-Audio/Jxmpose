@@ -588,6 +588,8 @@
         <separator/>
         <menuitem action="toggle-meter-ruler"/>
         <menuitem action="toggle-tempo-ruler"/>
+        <menuitem action="toggle-scale-ruler"/>
+        <menuitem action="toggle-chord-ruler"/>
         <menuitem action="toggle-range-ruler"/>
         <menuitem action="toggle-arrangement-ruler"/>
         <menuitem action="toggle-marker-ruler"/>
@@ -844,6 +846,8 @@
     <separator/>
     <menuitem action="toggle-meter-ruler"/>
     <menuitem action="toggle-tempo-ruler"/>
+    <menuitem action="toggle-scale-ruler"/>
+    <menuitem action="toggle-chord-ruler"/>
     <menuitem action="toggle-range-ruler"/>
     <menuitem action="toggle-marker-ruler"/>
     <separator/>
@@ -863,6 +867,7 @@
     <separator/>
     <menuitem action='newplugin'/>
     <menuitem action='newinsert'/>
+    <menuitem action='newchordplayer'/>
     <menuitem action='newsend'/>
     <menuitem action='newaux'/>
     <menuitem action='newlisten'/>

@@ -60,8 +60,8 @@ drag lassoes), `↑`/`↓` transpose (`Ctrl`: octave, `Alt+Shift`: diatonic),
 length, `Q`/`W` halve/double, `R` repeats, `Delete` removes. See the
 [shortcut list](shortcuts.md#score-notation) for all keys.
 
-Chords have their own track now: see [The chord track](chord-track.md).
+The chords and the scale belong to the song: see [Chords and scale](chord-track.md).
 
 ---
 
-[‹ Editing in the timeline](editing.md) · [Contents](README.md) · [The chord track ›](chord-track.md)
+[‹ Editing in the timeline](editing.md) · [Contents](README.md) · [Chords and scale ›](chord-track.md)

@@ -22,6 +22,7 @@
 #include <set>
 #include <vector>
 
+#include <ytkmm/adjustment.h>
 #include <ytkmm/drawingarea.h>
 
 #include "pbd/signals.h"
@@ -31,18 +32,13 @@
 #include "ardour/chord_theory.h"
 
 namespace ARDOUR {
-	class MidiRegion;
 	class Session;
-}
-namespace PBD {
-	class HistoryOwner;
 }
 
 class ChordPads;
 
-/** The chord events of a chord-track region as a row of chord blocks (the Chord Editor). Blocks are moved
- *  and resized with the mouse, Delete removes one, pads and chords of the circle dropped here are written at
- *  the drop position (onto a block: replace it). Ctrl+wheel zooms, a click on the ruler moves the playhead. */
+/** The chords of the song as a row of blocks (the Chord Editor). Blocks are moved and stretched by dragging,
+ *  chords come from the pads by drag and drop. The widget shows a part of the song, scrolled by adjustment (). */
 class ChordLane : public Gtk::DrawingArea
 {
 public:
@@ -51,15 +47,20 @@ public:
 	static int lane_h (); /* ruler + one row of chord blocks, times the UI scale */
 	~ChordLane ();
 
-	void set_session (ARDOUR::Session* s) { _session = s; }
-	void set_region (std::shared_ptr<ARDOUR::MidiRegion>);
-	void set_history (PBD::HistoryOwner* h) { _history = h; }
+	void set_session (ARDOUR::Session*);
 
-	/** write a chord at a position of the region's timeline (ticks from the start of its first bar) */
+	Gtk::Adjustment& adjustment () { return _scroll; }
+
+	/** select the chord that sounds at a place, if there is one, and scroll there */
+	void show_tick (int64_t);
+	/** start of the selected chord, -1 without one */
+	int64_t selected_tick () const { return _sel >= 0 && is_sel (_sel) ? _blocks[_sel].start : -1; }
+
+	/** write a chord at a place (ticks from the start of the song) */
 	void insert_chord (ChordTheory::Chord const&, int64_t tick, int64_t len);
-	/** write a chord at the playhead (snapped to the beat; outside the region at its start) */
+	/** write a chord at the playhead (snapped to the beat) */
 	void insert_at_playhead (ChordTheory::Chord const&, int64_t len);
-	/** write a chord right after the last one (at the region start when it has none) */
+	/** write a chord right after the last one (at the start of the song when there is none) */
 	void append_chord (ChordTheory::Chord const&, int64_t len);
 	/** Delete removes the selected chords, Left/Right select the neighbours, Ctrl+A/C/X/V/D select all,
 	 *  copy, cut, paste (at the mouse, outside the lane after the selection or at the playhead) and duplicate, Escape deselects */
@@ -78,29 +79,27 @@ protected:
 	bool on_enter_notify_event (GdkEventCrossing*);
 	void on_drag_data_received (Glib::RefPtr<Gdk::DragContext> const&, int, int, Gtk::SelectionData const&, guint, guint);
 	bool on_drag_motion (Glib::RefPtr<Gdk::DragContext> const&, int, int, guint);
+	void on_size_allocate (Gtk::Allocation&);
 	void on_drag_leave (Glib::RefPtr<Gdk::DragContext> const&, guint);
 
 private:
 	struct Block {
-		int64_t            start, end; ///< ticks from _origin
+		int64_t            start, end; ///< ticks from the start of the song
 		ChordTheory::Chord chord;
 		std::vector<int>   pitches;    ///< sorted
 	};
 
 	ChordPads&                          _pads;
 	ARDOUR::Session*                    _session;
-	std::shared_ptr<ARDOUR::MidiRegion> _region;
-	PBD::HistoryOwner*                  _history;
 	PBD::ScopedConnectionList           _connections;
 	sigc::connection                    _timer;
 
 	std::vector<Block> _blocks;
-	int64_t            _origin;              ///< absolute ticks of the first bar line
-	int64_t            _r_start, _r_end;     ///< the region, ticks from _origin
-	int                _bar_ticks;
-	int                _first_bar;
+	int64_t            _end;                 ///< of what can be scrolled to
+	Gtk::Adjustment    _scroll;              ///< pixels
+	int64_t            _show;                ///< show_tick () before the widget has a size, or -1
 	double             _ppb;                 ///< pixels per beat
-	int64_t            _playhead;            ///< ticks from _origin, -1 outside
+	int64_t            _playhead;            ///< ticks
 
 	int                _sel;       ///< the chord clicked or stepped to last (anchor of Shift-click ranges)
 	std::set<int64_t>  _selection; ///< starts of the selected chords
@@ -135,16 +134,18 @@ private:
 	static int ruler_h ();
 
 	void    rebuild ();
-	void    queue_resize_width ();
-	double  tick_x (int64_t t) const { return 8 + (double) (t - _r_start) * _ppb / Temporal::Beats::PPQN; }
-	int64_t x_tick (double x) const { return _r_start + (int64_t) ((x - 8) * Temporal::Beats::PPQN / _ppb); }
+	void    update_scroll ();
+	void    scroll_to (int64_t tick);
+	void    drag_scroll (double x);
+	void    tempo_map_changed ();
+	/* mouse and drawing: widget pixels; what is kept during a drag: pixels from the start of the song */
+	double  tick_x (int64_t t) const { return 8 + (double) t * _ppb / Temporal::Beats::PPQN - _scroll.get_value (); }
+	int64_t x_tick (double x) const { return (int64_t) ((x + _scroll.get_value () - 8) * Temporal::Beats::PPQN / _ppb); }
 	int64_t snap (int64_t t, bool fine) const;
 	int     block_at (double x, double y, int& edge) const;
 	bool    tick_timer ();
 
-	Temporal::Beats source_beats (int64_t tick) const;
-	int64_t         lane_tick (int64_t source_ticks) const; ///< a chord event's time on the lane
-	/** write the blocks as the region's chord events (one undo step) */
+	/** write the blocks as the chords of the song (one undo step) */
 	void            commit (std::string const& what, std::vector<Block> blocks);
 
 	void apply_drag ();

@@ -76,6 +76,7 @@
 #include "ardour/selection.h"
 #include "ardour/session.h"
 #include "ardour/session_playlists.h"
+#include "ardour/song_harmony.h"
 #include "ardour/source.h"
 #include "ardour/strip_silence.h"
 #include "ardour/transient_detector.h"
@@ -103,6 +104,7 @@
 #include "editor_sources.h"
 #include "editor_routes.h"
 #include "gui_thread.h"
+#include "harmony_rows.h"
 #include "insert_remove_time_dialog.h"
 #include "interthread_progress_window.h"
 #include "item_counts.h"
@@ -4190,6 +4192,11 @@ Editor::delete_ ()
 	//we need this because the editor-mixer strip is in the editor window, so it doesn't get the bindings from the mix window
 	bool deleted = false;
 
+	/* chords and scale changes of the rows above the tracks: selecting anything else unselects them */
+	if (_harmony_rows->delete_selected ()) {
+		return;
+	}
+
 	if (current_mixer_strip && current_mixer_strip == MixerStrip::entered_mixer_strip()) {
 		deleted = current_mixer_strip->delete_processors ();
 	}
@@ -8115,6 +8122,22 @@ Editor::insert_time (timepos_t const & pos, timecnt_t const & samples, InsertTim
 		}
 	}
 
+	/* the chords and scales of the song go with the markers */
+	if (markers_too) {
+		int64_t const from    = pos.beats ().to_ticks ();
+		int64_t const len     = (pos + samples).beats ().to_ticks () - from;
+		XMLNode&      before  = _session->harmony ().get_state ();
+		if (_session->harmony ().insert_time (from, len)) {
+			if (!in_command) {
+				begin_reversible_command (_("insert time"));
+				in_command = true;
+			}
+			_session->add_command (new MementoCommand<SongHarmony> (_session->harmony (), &before, &_session->harmony ().get_state ()));
+		} else {
+			delete &before;
+		}
+	}
+
 	if (tempo_too) {
 		if (!in_command) {
 			begin_reversible_command (_("insert time"));
@@ -8289,6 +8312,22 @@ Editor::remove_time (timepos_t const & pos, timecnt_t const & duration, InsertTi
 			}
 			XMLNode& after (_session->locations()->get_state());
 			_session->add_command (new MementoCommand<Locations>(*_session->locations(), &before, &after));
+		}
+	}
+
+	/* the chords and scales of the song go with the markers */
+	if (markers_too) {
+		int64_t const from    = pos.beats ().to_ticks ();
+		int64_t const len     = (pos + duration).beats ().to_ticks () - from;
+		XMLNode&      before  = _session->harmony ().get_state ();
+		if (_session->harmony ().remove_time (from, len)) {
+			if (!in_command) {
+				begin_reversible_command (_("remove time"));
+				in_command = true;
+			}
+			_session->add_command (new MementoCommand<SongHarmony> (_session->harmony (), &before, &_session->harmony ().get_state ()));
+		} else {
+			delete &before;
 		}
 	}
 

@@ -137,6 +137,7 @@
 #include "ardour/session_state_utils.h"
 #include "ardour/silentfilesource.h"
 #include "ardour/smf_source.h"
+#include "ardour/song_harmony.h"
 #include "ardour/sndfilesource.h"
 #include "ardour/source_factory.h"
 #include "ardour/speakers.h"
@@ -366,6 +367,8 @@ Session::post_engine_init ()
 			auto_connect_master_bus ();
 		}
 
+		convert_chord_tracks ();
+
 		_state_of_the_state = StateOfTheState (_state_of_the_state & ~(CannotSave | Dirty));
 
 		/* update latencies */
@@ -426,6 +429,9 @@ void
 Session::session_loaded ()
 {
 	set_clean ();
+	if (_chord_tracks_converted) {
+		set_dirty ();
+	}
 
 	SessionLoaded();
 
@@ -917,6 +923,15 @@ Session::save_state_full (std::string snapshot_name, SessionSaveDisposition ssd)
 
 		xml_path = Glib::build_filename (xml_path, legalize_for_path (snapshot_name + statefile_suffix));
 
+		if (_chord_tracks_converted && !for_archive && Glib::file_test (xml_path, Glib::FILE_TEST_EXISTS)) {
+			/* the session as it was with chord tracks stays: as a snapshot next to it */
+			std::string const old = Glib::build_filename (_session_dir->root_path (), legalize_for_path (snapshot_name + _(" (with chord tracks)") + statefile_suffix));
+			if (!Glib::file_test (old, Glib::FILE_TEST_EXISTS) && !PBD::copy_file (xml_path, old)) {
+				error << string_compose (_("Could not keep a copy of the session with its chord tracks as \"%1\", it is not saved"), old) << endmsg;
+				return -1;
+			}
+		}
+
 		/* make a backup copy of the old file */
 
 		if (Glib::file_test (xml_path, Glib::FILE_TEST_EXISTS) && !create_backup_file (xml_path)) {
@@ -981,6 +996,10 @@ Session::save_state_full (std::string snapshot_name, SessionSaveDisposition ssd)
 							save_path, g_strerror (errno)) << endmsg;
 			}
 		}
+	}
+
+	if (ssd != SavePending && !for_archive && snapshot_name == _current_snapshot_name) {
+		_chord_tracks_converted = false; /* the file is up to date */
 	}
 
 	if (ssd == SaveSnapshot || ssd == SaveSnapshotAndSwitch) {
@@ -2157,6 +2176,7 @@ Session::state (SessionSaveDisposition ssd, snapshot_t snapshot_type) const
 		if (_locations) {
 			node->add_child_nocopy (_locations->get_state());
 		}
+		node->add_child_nocopy (_harmony->get_state ());
 	} else {
 		Session* ncthis = const_cast<Session*> (this);
 		Locations loc (*ncthis);
@@ -2579,6 +2599,10 @@ Session::set_state (const XMLNode& node, int version)
 	}
 
 	locations_changed ();
+
+	if ((child = find_named_node (node, SongHarmony::xml_node_name)) != 0) {
+		_harmony->set_state (*child, version);
+	}
 
 	if (_session_range_location) {
 		AudioFileSource::set_header_position_offset (_session_range_location->start().samples());

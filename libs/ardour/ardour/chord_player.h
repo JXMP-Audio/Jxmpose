@@ -20,6 +20,7 @@
 
 #include <atomic>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "pbd/rcu.h"
@@ -32,19 +33,18 @@
 namespace ARDOUR {
 
 class Region;
-class Track;
 
-/** The engine of a chord track: plays the chord events of the track's regions (Region "chords" property) as
- *  MIDI notes into the track, right after the disk reader, so instruments and MIDI outputs get plain notes.
+/** The chord player, an insert of a MIDI track or bus: plays the chords of the song (SongHarmony) as MIDI notes
+ *  for the instrument after it, added to the notes that pass through.
  *  The chords are flattened to a timeline in samples outside the process thread (RCU); run() only walks it.
  *  Starting inside a chord sounds it at once (chase); a jump, stop or timeline change ends all sounding notes. */
-class LIBARDOUR_API ChordGenerator : public Processor
+class LIBARDOUR_API ChordPlayer : public Processor
 {
 public:
-	ChordGenerator (Session&, Track&);
-	~ChordGenerator ();
+	ChordPlayer (Session&);
+	~ChordPlayer ();
 
-	bool display_to_user () const { return false; }
+	bool display_to_user () const { return true; }
 	void run (BufferSet& bufs, samplepos_t start_sample, samplepos_t end_sample, double speed, pframes_t nframes, bool result_required);
 	bool can_support_io_configuration (const ChanCount& in, ChanCount& out);
 
@@ -55,18 +55,22 @@ public:
 	void    set_channel (uint8_t);
 	uint8_t velocity () const { return _velocity.load (); }
 	void    set_velocity (uint8_t);
+	/** octaves up or down, -3 .. 3 */
+	int  octave () const { return _octave.load (); }
+	void set_octave (int);
 
-	/** the chord events of a region (empty for a region without chords) */
-	static std::vector<ChordTheory::Event> region_events (std::shared_ptr<Region>);
-	/** replace the chord events of a region (the caller wraps it in clear_changes / StatefulDiffCommand for undo) */
-	static void set_region_events (std::shared_ptr<Region>, std::vector<ChordTheory::Event> const&);
+	/** sound notes now (the chord pads), also while the transport is stopped, on the channel, velocity and octave
+	 *  of the player; they replace the ones before. Until end_audition () or bypass. GUI thread */
+	void audition (std::vector<int> const& notes);
+	void end_audition () { audition (std::vector<int> ()); }
 
-	/** a plain MIDI region with the notes of a chord region (same start, length, position and name), in a new
-	 *  MIDI source of the session; null for a region without chords */
-	static std::shared_ptr<Region> render_region (Session&, std::shared_ptr<Region>, uint8_t channel, uint8_t velocity);
+	/** end the notes that sound and play no more, before it is taken out of a track (not from the process thread) */
+	void retire ();
 
-	/** rebuild the timeline from the track's playlist now (called on its own on playlist, region and tempo changes) */
-	void rebuild ();
+	/** a plain MIDI region with the notes of some chords, in a new MIDI source of the session. Times of the
+	 *  chords are from the start of the source, `length` in ticks; null without chords */
+	static std::shared_ptr<Region> render (Session&, std::vector<ChordTheory::Event> const&, int64_t length, std::string const& name,
+	                                       uint8_t channel, uint8_t velocity, int octave);
 
 	/** a number that changes with the notes that are played */
 	uint64_t fingerprint () const;
@@ -86,10 +90,10 @@ private:
 	};
 	typedef std::vector<Span> Timeline;
 
-	Track&                         _track;
 	SerializedRCUManager<Timeline> _timeline;
 	std::atomic<uint8_t>           _channel;
 	std::atomic<uint8_t>           _velocity;
+	std::atomic<int>               _octave;
 
 	/* process thread only */
 	std::shared_ptr<Timeline const> _playing; ///< the timeline the sounding notes came from
@@ -97,16 +101,22 @@ private:
 	uint8_t                         _sounding_channel;
 	samplepos_t                     _next_start; ///< where the next cycle continues, -1 after a stop
 
-	PBD::ScopedConnectionList _connections;          ///< track, tempo map
-	PBD::ScopedConnectionList _playlist_connections; ///< the playlist
-	PBD::ScopedConnectionList _region_connections;   ///< the playlist's regions
+	/* audition (): the wanted notes as bits; the process thread acts when the number changes */
+	std::atomic<uint64_t> _audition[2];
+	std::atomic<uint32_t> _audition_serial;
+	uint32_t              _audition_seen;
+	bool                  _auditioning[128];
+	uint8_t               _audition_channel;
 
-	void playlist_changed ();
-	void connect_regions ();
-	void region_property_changed (PBD::PropertyChange const&);
+	std::atomic<bool> _quiet; ///< no note sounds (written by the process thread)
 
+	PBD::ScopedConnectionList _connections;
+
+	void rebuild ();
 	void all_off (MidiBuffer&, samplepos_t when);
 	void note (MidiBuffer&, samplepos_t when, uint8_t pitch, bool on);
+	void run_audition (MidiBuffer&, bool active);
+	void update_quiet ();
 };
 
 } // namespace ARDOUR

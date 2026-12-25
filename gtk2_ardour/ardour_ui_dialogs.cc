@@ -46,12 +46,14 @@
 #include "control_protocol/control_protocol.h"
 #include "control_protocol/basic_ui.h"
 
+#include "gtkmm2ext/doi.h"
 #include "gtkmm2ext/keyboard.h"
 #include "gtkmm2ext/utils.h"
 
 #include "actions.h"
 #include "add_route_dialog.h"
 #include "add_video_dialog.h"
+#include "ardour_message.h"
 #include "ardour_ui.h"
 #include "big_clock_window.h"
 #include "big_transport_window.h"
@@ -199,6 +201,17 @@ ARDOUR_UI::set_session (Session *s)
 	setup_session_options ();
 
 	blink_connection = Timers::blink_connect (sigc::mem_fun(*this, &ARDOUR_UI::blink_handler));
+
+	if (!_session->chord_track_report ().empty ()) {
+		/* once the windows are up */
+		std::string const report = _session->chord_track_report ();
+		Glib::signal_timeout ().connect_once ([report] () {
+			ArdourMessageDialog* d = new ArdourMessageDialog (report, false, Gtk::MESSAGE_INFO, Gtk::BUTTONS_OK);
+			d->set_title (_("Chord Tracks"));
+			d->signal_response ().connect ([d] (int) { d->hide (); delete_when_idle (d); });
+			d->present ();
+		}, 500);
+	}
 
 	_session->SaveSessionRequested.connect (_session_connections, MISSING_INVALIDATOR, std::bind (&ARDOUR_UI::save_session_at_its_request, this, _1), gui_context());
 	_session->StateSaved.connect (_session_connections, MISSING_INVALIDATOR, std::bind (&ARDOUR_UI::update_title, this), gui_context());

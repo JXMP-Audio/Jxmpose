@@ -52,6 +52,7 @@
 #include "ardour/route_group_specialized.h"
 #include "ardour/session.h"
 #include "ardour/session_playlists.h"
+#include "ardour/song_harmony.h"
 #include "ardour/smf_source.h"
 #include "ardour/track.h"
 #include "ardour/triggerbox.h"
@@ -408,6 +409,14 @@ Track::render_frozen (InterThreadInfo& itt)
 		const samplepos_t                     last   = extent.second.samples ();
 		start = end > start ? std::min (start, first) : first;
 		end   = std::max (end, last);
+	}
+
+	if (chord_player ()) {
+		std::vector<ChordTheory::Event> const chords (_session.harmony ().chords ());
+		if (!chords.empty ()) {
+			start = std::min (start, timepos_t (Temporal::Beats::ticks (chords.front ().start)).samples ());
+			end   = std::max (end, timepos_t (Temporal::Beats::ticks (chords.back ().start + chords.back ().length)).samples ());
+		}
 	}
 
 	std::vector<std::shared_ptr<Source>> srcs;

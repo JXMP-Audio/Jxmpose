@@ -42,6 +42,7 @@
 #include "canvas/scroll_group.h"
 
 #include "ardour/session.h"
+#include "ardour/song_harmony.h"
 #include "ardour/tempo.h"
 #include "ardour/profile.h"
 #include "ardour/triggerbox.h"
@@ -184,6 +185,8 @@ Editor::initialize_rulers ()
 	lab_children.push_back (Element(_ruler_box_bbt, PACK_SHRINK, PACK_START));
 	lab_children.push_back (Element(_ruler_box_tempo, PACK_SHRINK, PACK_START));
 	lab_children.push_back (Element(_ruler_box_meter, PACK_SHRINK, PACK_START));
+	lab_children.push_back (Element(_ruler_box_scale, PACK_SHRINK, PACK_START));
+	lab_children.push_back (Element(_ruler_box_chord, PACK_SHRINK, PACK_START));
 	lab_children.push_back (Element(_ruler_box_range, PACK_SHRINK, PACK_START));
 	lab_children.push_back (Element(_ruler_box_marker, PACK_SHRINK, PACK_START));
 	lab_children.push_back (Element(_ruler_box_section, PACK_SHRINK, PACK_START));
@@ -216,6 +219,8 @@ Editor::initialize_ruler_actions ()
 
 	_ruler_btn_tempo_add.set_related_action (ActionManager::get_action (X_("Editor"), X_("add-tempo-from-playhead")));
 	_ruler_btn_meter_add.set_related_action (ActionManager::get_action (X_("Editor"), X_("add-meter-from-playhead")));
+	_ruler_btn_scale_add.set_related_action (ActionManager::get_action (X_("Editor"), X_("add-scale-from-playhead")));
+	_ruler_btn_chord_add.set_related_action (ActionManager::get_action (X_("Editor"), X_("add-chord-from-playhead")));
 }
 
 bool
@@ -407,6 +412,8 @@ Editor::store_ruler_visibility ()
 	node->set_property (X_("bbt"), ruler_bbt_action->get_active());
 	node->set_property (X_("meter"), ruler_meter_action->get_active());
 	node->set_property (X_("tempo"), ruler_tempo_action->get_active());
+	node->set_property (X_("scale"), ruler_scale_action->get_active());
+	node->set_property (X_("chords"), ruler_chord_action->get_active());
 	node->set_property (X_("rangemarker"), ruler_range_action->get_active());
 	node->set_property (X_("marker"), ruler_marker_action->get_active());
 	node->set_property (X_("arrangement"), ruler_section_action->get_active());
@@ -442,6 +449,15 @@ Editor::restore_ruler_visibility ()
 		if (node->get_property ("meter", yn)) {
 			ruler_meter_action->set_active (yn);
 		}
+		/* sessions from before these rows: shown where the tempo is */
+		if (!node->get_property ("scale", yn)) {
+			yn = ruler_tempo_action->get_active ();
+		}
+		ruler_scale_action->set_active (yn);
+		if (!node->get_property ("chords", yn)) {
+			yn = ruler_tempo_action->get_active () || !_session->harmony ().chords ().empty ();
+		}
+		ruler_chord_action->set_active (yn);
 		if (node->get_property ("marker", yn)) {
 			ruler_marker_action->set_active (yn);
 		}
@@ -480,6 +496,8 @@ Editor::restore_ruler_visibility ()
 			ruler_meter_action->set_active (false);
 			ruler_section_action->set_active (false);
 		}
+		ruler_scale_action->set_active (ruler_tempo_action->get_active ());
+		ruler_chord_action->set_active (ruler_tempo_action->get_active ());
 	}
 
 	no_ruler_shown_update = false;
@@ -499,7 +517,7 @@ Editor::update_ruler_visibility ()
 	/* the order of the timebars is fixed, so we have to go through each one
 	 * and adjust its position depending on what is shown.
 	 *
-	 * Order: minsec, timecode, samples, bbt, meter, tempo, ranges,
+	 * Order: minsec, timecode, samples, bbt, tempo, meter, scale, chords, ranges,
 	 * loop/punch, cd markers, location markers
 	 */
 
@@ -510,6 +528,8 @@ Editor::update_ruler_visibility ()
 	/* gtk update probs require this (damn) */
 	_ruler_box_tempo.hide();
 	_ruler_box_meter.hide();
+	_ruler_box_scale.hide();
+	_ruler_box_chord.hide();
 	_ruler_box_range.hide();
 	_ruler_box_marker.hide();
 	_ruler_box_section.hide();
@@ -603,6 +623,34 @@ Editor::update_ruler_visibility ()
 	} else {
 		meter_group->hide();
 		_ruler_box_meter.hide();
+	}
+
+	if (ruler_scale_action->get_active()) {
+		old_unit_pos = scale_group->position().y;
+		if (tbpos != old_unit_pos) {
+			scale_group->move (ArdourCanvas::Duple (0.0, tbpos - old_unit_pos));
+		}
+		scale_group->show();
+		_ruler_box_scale.show();
+		tbpos += timebar_height;
+		visible_timebars++;
+	} else {
+		scale_group->hide();
+		_ruler_box_scale.hide();
+	}
+
+	if (ruler_chord_action->get_active()) {
+		old_unit_pos = chord_group->position().y;
+		if (tbpos != old_unit_pos) {
+			chord_group->move (ArdourCanvas::Duple (0.0, tbpos - old_unit_pos));
+		}
+		chord_group->show();
+		_ruler_box_chord.show();
+		tbpos += timebar_height;
+		visible_timebars++;
+	} else {
+		chord_group->hide();
+		_ruler_box_chord.hide();
 	}
 
 	if (ruler_range_action->get_active()) {

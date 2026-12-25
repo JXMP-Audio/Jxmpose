@@ -28,7 +28,7 @@
 
 #include "pbd/compose.h"
 
-#include "ardour/midi_track.h"
+#include "ardour/chord_player.h"
 
 #include "widgets/tooltips.h"
 
@@ -806,31 +806,36 @@ int  ChordPads::_len       = 0;
 int  ChordPads::_key_root  = 0;
 int  ChordPads::_scale     = 0;
 
-const char*
-ChordPads::pc_name (int pc)
+bool
+ChordPads::flat_spelling (int root, int scale)
 {
 	/* the spelling (sharps or flats) that names the seven notes of the scale with seven different letters;
 	 * when both do (or neither), flats for the flat keys */
-	static int cache_root = -1, cache_scale = -1;
+	auto letters = [root, scale] (const char* const* names) {
+		std::set<char> l;
+		for (int i = 0; i < 7; ++i) {
+			l.insert (names[(root + scales[scale].st[i]) % 12][0]);
+		}
+		return (int) l.size ();
+	};
+	const int sharp_letters = letters (note_names);
+	const int flat_letters  = letters (flat_names);
+	if (sharp_letters != flat_letters) {
+		return flat_letters > sharp_letters;
+	}
+	/* F and the black keys read as flat keys (F, Bb, Eb, Ab, Db, Gb) */
+	return root == 5 || root == 10 || root == 3 || root == 8 || root == 1 || root == 6;
+}
+
+const char*
+ChordPads::pc_name (int pc)
+{
+	static int  cache_root = -1, cache_scale = -1;
 	static bool flats = false;
 	if (cache_root != _key_root || cache_scale != _scale) {
 		cache_root  = _key_root;
 		cache_scale = _scale;
-		auto letters = [] (const char* const* names) {
-			std::set<char> l;
-			for (int i = 0; i < 7; ++i) {
-				l.insert (names[(_key_root + scales[_scale].st[i]) % 12][0]);
-			}
-			return (int) l.size ();
-		};
-		const int sharp_letters = letters (note_names);
-		const int flat_letters  = letters (flat_names);
-		if (sharp_letters != flat_letters) {
-			flats = flat_letters > sharp_letters;
-		} else {
-			/* F and the black keys read as flat keys (F, Bb, Eb, Ab, Db, Gb) */
-			flats = _key_root == 5 || _key_root == 10 || _key_root == 3 || _key_root == 8 || _key_root == 1 || _key_root == 6;
-		}
+		flats       = flat_spelling (_key_root, _scale);
 	}
 	pc = ((pc % 12) + 12) % 12;
 	return flats ? flat_names[pc] : note_names[pc];
@@ -838,8 +843,6 @@ ChordPads::pc_name (int pc)
 
 ChordPads::ChordPads ()
 	: _sel (0)
-	, _sounding_ch (0)
-	, _channel (0)
 	, _has_last (false)
 	, _grid (manage (new PadGrid (*this)))
 	, _circle (manage (new Circle (*this)))
@@ -1197,10 +1200,12 @@ ChordPads::circle_picked (Chord const& c)
 }
 
 void
-ChordPads::set_track (std::shared_ptr<ARDOUR::MidiTrack> t)
+ChordPads::set_player (std::shared_ptr<ARDOUR::ChordPlayer> p)
 {
-	silence ();
-	_track = t;
+	if (p != _player.lock ()) {
+		silence ();
+		_player = p;
+	}
 }
 
 std::vector<int>
@@ -1210,11 +1215,14 @@ ChordPads::chord_pitches (Chord const& c)
 }
 
 std::string
-ChordPads::chord_name (Chord const& c)
+ChordPads::chord_name (Chord const& c, int spelling)
 {
+	auto nm = [spelling] (int pc) -> std::string {
+		return spelling < 0 ? pc_name (pc) : (spelling ? flat_names[((pc % 12) + 12) % 12] : note_names[((pc % 12) + 12) % 12]);
+	};
 	const int   type = std::max (0, std::min (n_types - 1, c.type));
 	std::string tn   = c.tension > 0 && c.tension < n_tensions ? tensions[c.tension].label : "";
-	std::string s    = pc_name (c.root);
+	std::string s    = nm (c.root);
 
 	switch (type) {
 	case 0: /* major */
@@ -1252,7 +1260,7 @@ ChordPads::chord_name (Chord const& c)
 		break;
 	}
 	if (c.bass >= 0 && c.bass != c.root) {
-		s += std::string ("/") + pc_name (c.bass);
+		s += std::string ("/") + nm (c.bass);
 	}
 	return s;
 }
@@ -1562,14 +1570,8 @@ void
 ChordPads::play_chord (Chord const& c)
 {
 	silence ();
-	if (!_track) {
-		return;
-	}
-	_sounding_ch = (uint8_t) std::max (0, std::min (15, _channel));
-	for (int n : chord_pitches (c)) {
-		uint8_t ev[3] = { (uint8_t) (0x90 | _sounding_ch), (uint8_t) n, 100 };
-		_track->write_immediate_event (Evoral::MIDI_EVENT, 3, ev);
-		_sounding.push_back ((uint8_t) n);
+	if (std::shared_ptr<ARDOUR::ChordPlayer> p = _player.lock ()) {
+		p->audition (chord_pitches (c));
 	}
 }
 
@@ -1600,14 +1602,8 @@ void
 ChordPads::play_notes (std::vector<int> const& notes)
 {
 	silence ();
-	if (!_track) {
-		return;
-	}
-	_sounding_ch = (uint8_t) std::max (0, std::min (15, _channel));
-	for (int n : notes) {
-		uint8_t ev[3] = { (uint8_t) (0x90 | _sounding_ch), (uint8_t) n, 100 };
-		_track->write_immediate_event (Evoral::MIDI_EVENT, 3, ev);
-		_sounding.push_back ((uint8_t) n);
+	if (std::shared_ptr<ARDOUR::ChordPlayer> p = _player.lock ()) {
+		p->audition (notes);
 	}
 	Chord c;
 	if (identify (notes, c)) {
@@ -1619,11 +1615,7 @@ void
 ChordPads::silence ()
 {
 	_stop_timer.disconnect ();
-	if (_track) {
-		for (uint8_t n : _sounding) {
-			uint8_t ev[3] = { (uint8_t) (0x80 | _sounding_ch), n, 0 };
-			_track->write_immediate_event (Evoral::MIDI_EVENT, 3, ev);
-		}
+	if (std::shared_ptr<ARDOUR::ChordPlayer> p = _player.lock ()) {
+		p->end_audition ();
 	}
-	_sounding.clear ();
 }

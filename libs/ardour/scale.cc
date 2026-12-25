@@ -74,7 +74,7 @@ MusicalMode::init ()
 	register_scales (TwelveTone, { _("Minor"), _("Aeolian") }, PitchClass, {  2, 3, 5, 7, 8, 10 });
 	register_scales (TwelveTone, { _("Dorian"), _("Melodic Minor Descending") }, PitchClass, { 2,3,5,7,9,10 });
 
-	register_scale (TwelveTone, _("Harmonic Minor"), PitchClass, { 2,3,5,8,11 });
+	register_scale (TwelveTone, _("Harmonic Minor"), PitchClass, { 2,3,5,7,8,11 });
 	register_scale (TwelveTone, _("Blues Scale"), PitchClass, { 2,3,4,7,9 });
 	register_scale (TwelveTone, _("Melodic Minor Ascending"), PitchClass, { 2,3,5,7,9,11 });
 	register_scale (TwelveTone, _("Phrygian"), PitchClass, { 1,3,5,7,8,10 });
@@ -90,7 +90,7 @@ MusicalMode::init ()
 	register_scale (TwelveTone, _("Double Harmonic"), PitchClass, { 1,4,5,7,8,11 });
 	register_scale (TwelveTone, _("Enigmatic"), PitchClass, { 1,4,6,8,10,11 });
 	register_scale (TwelveTone, _("Hirajoshi"), PitchClass, { 2,3,7,8 });
-	register_scale (TwelveTone, _("Hungarian Minor"), PitchClass, { 1,2,5,6,7,9 });
+	register_scale (TwelveTone, _("Hungarian Minor"), PitchClass, { 2,3,6,7,8,11 });
 	register_scale (TwelveTone, _("Hungarian Major"), PitchClass, { 3,4,6,7,9,10 });
 	register_scale (TwelveTone, _("Kumoi"), PitchClass, { 2,5,7,8 });
 	register_scale (TwelveTone, _("Iwato"), PitchClass, { 1,5,6,10 });
@@ -105,6 +105,11 @@ MusicalMode::init ()
 	register_scale (TwelveTone, _("Mohammedan"), PitchClass, { 2,3,5,7,8,11 });
 	register_scale (TwelveTone, _("Javanese"), PitchClass, { 1,3,5,7,9,10 });
 	register_scale (TwelveTone, _("Persian"), PitchClass, { 1,4,5,6,8,11 });
+	/* the other scales of the chord pads (ChordTheory::scales) */
+	register_scale (TwelveTone, _("Harmonic Major"), PitchClass, { 2,4,5,7,8,11 });
+	register_scale (TwelveTone, _("Phrygian Dominant"), PitchClass, { 1,4,5,7,8,10 });
+	register_scale (TwelveTone, _("Altered"), PitchClass, { 1,3,4,6,8,10 });
+	register_scale (TwelveTone, _("Dorian #4"), PitchClass, { 2,3,6,7,9,10 });
 }
 
 void
@@ -513,8 +518,8 @@ MusicalKey::MusicalKey (float root, std::string const & mode_name)
 MusicalKey::MusicalKey (MusicalKey const & other)
 	: MusicalMode (other)
 	, _root (other._root)
+	, _midi_notes (other._midi_notes)
 {
-	/* _midi_notes copied from other */
 }
 
 MusicalKey::MusicalKey (XMLNode const & node)

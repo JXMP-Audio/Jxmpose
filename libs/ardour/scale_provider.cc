@@ -40,6 +40,27 @@ ScaleProvider::make_property_quarks ()
 	Properties::key_enforcement.property_id = g_quark_from_static_string (X_("key-enforcement"));
 }
 
+NoteConformer::NoteConformer ()
+{
+	for (int c = 0; c < 16; ++c) {
+		for (int n = 0; n < 128; ++n) {
+			_sounds_as[c][n] = n;
+		}
+	}
+}
+
+int
+NoteConformer::conform (MusicalKey const * key, KeyEnforcementPolicy policy, uint8_t const * msg)
+{
+	const int note = msg[1] & 0x7f;
+	int8_t&   as (_sounds_as[msg[0] & 0x0f][note]);
+
+	if ((msg[0] & 0xf0) == 0x90 && msg[2] > 0) {
+		as = (key && !key->in_key (note)) ? key->conform_midi_note (note, policy) : note;
+	}
+	return as;
+}
+
 ScaleProvider::ScaleProvider (ScaleProvider* parent)
 	: _parent (parent)
 	, _key (nullptr)
@@ -83,6 +104,18 @@ ScaleProvider::key () const
 	return nullptr;
 }
 
+MusicalKey const *
+ScaleProvider::key_at (Temporal::timepos_t const & pos) const
+{
+	return _key ? _key : (_parent ? _parent->key_at (pos) : nullptr);
+}
+
+MusicalKey const *
+ScaleProvider::current_key () const
+{
+	return _key ? _key : (_parent ? _parent->current_key () : nullptr);
+}
+
 ScaleProvider const *
 ScaleProvider::scale_provider_origin () const
 {
@@ -103,7 +136,7 @@ ScaleProvider::get_state () const
 	XMLNode* node = new XMLNode (xml_node_name);
 
 	if (_key) {
-		node->set_property (X_("key"), _key->name());
+		node->add_child_nocopy (_key->get_state ());
 	}
 
 	node->set_property (X_("key-enforcement"), _key_enforcement_policy);
@@ -114,10 +147,13 @@ ScaleProvider::get_state () const
 int
 ScaleProvider::set_state (const XMLNode& node, int /*version*/)
 {
-	XMLProperty const * keyname;
+	/* older sessions have only a name here, which does not tell the notes of the key */
+	XMLNode const * k = node.child (MusicalMode::xml_node_name);
 
-	if ((keyname = node.property (X_("key"))) != 0) {
-		_key = new MusicalKey (keyname->value());
+	delete _key;
+	_key = nullptr;
+	if (k) {
+		_key = new MusicalKey (*k);
 	}
 
 	node.get_property (X_("key-enforcement"), _key_enforcement_policy);

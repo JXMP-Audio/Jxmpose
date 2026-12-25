@@ -51,6 +51,8 @@
 #include "control_point.h"
 #include "editing.h"
 #include "editor.h"
+#include "editor_cursors.h"
+#include "harmony_rows.h"
 #include "note_editor_window.h"
 #include "gui_thread.h"
 #include "luainstance.h"
@@ -417,6 +419,14 @@ Editor::register_actions ()
 	act = reg_sens (editor_actions, "add-tempo-from-playhead", _("Add Tempo Marker at Playhead"), sigc::mem_fun(*this, &Editor::add_tempo_from_playhead_cursor));
 	ActionManager::session_sensitive_actions.push_back (act);
 
+	reg_sens (editor_actions, "add-scale-from-playhead", _("Change Scale at Playhead"), [this] () {
+		timepos_t pos (_playhead_cursor->current_sample ());
+		snap_to (pos);
+		_harmony_rows->edit_scale (pos.beats ().to_ticks ());
+	});
+	reg_sens (editor_actions, "add-chord-from-playhead", _("Add Chord at Playhead"), [this] () {
+		_harmony_rows->add_chord (timepos_t (_playhead_cursor->current_sample ()).beats ().to_ticks ());
+	});
 	act = reg_sens (editor_actions, "add-meter-from-playhead", _("Add Time Signature at Playhead"), sigc::mem_fun(*this, &Editor::add_meter_from_playhead_cursor));
 	ActionManager::session_sensitive_actions.push_back (act);
 
@@ -580,6 +590,8 @@ Editor::register_actions ()
 	ruler_bbt_action = Glib::RefPtr<ToggleAction>::cast_static (ActionManager::register_toggle_action (ruler_actions, X_("toggle-bbt-ruler"), _("Bars:Beats"), sigc::mem_fun(*this, &Editor::toggle_ruler_visibility)));
 	ruler_meter_action = Glib::RefPtr<ToggleAction>::cast_static (ActionManager::register_toggle_action (ruler_actions, X_("toggle-meter-ruler"), _("Time Signature"), sigc::mem_fun(*this, &Editor::toggle_ruler_visibility)));
 	ruler_tempo_action = Glib::RefPtr<ToggleAction>::cast_static (ActionManager::register_toggle_action (ruler_actions, X_("toggle-tempo-ruler"), _("Tempo"), sigc::mem_fun(*this, &Editor::toggle_ruler_visibility)));
+	ruler_scale_action = Glib::RefPtr<ToggleAction>::cast_static (ActionManager::register_toggle_action (ruler_actions, X_("toggle-scale-ruler"), _("Scale"), sigc::mem_fun(*this, &Editor::toggle_ruler_visibility)));
+	ruler_chord_action = Glib::RefPtr<ToggleAction>::cast_static (ActionManager::register_toggle_action (ruler_actions, X_("toggle-chord-ruler"), _("Chords"), sigc::mem_fun(*this, &Editor::toggle_ruler_visibility)));
 	ruler_range_action = Glib::RefPtr<ToggleAction>::cast_static (ActionManager::register_toggle_action (ruler_actions, X_("toggle-range-ruler"), _("Range Markers"), sigc::mem_fun(*this, &Editor::toggle_ruler_visibility)));
 	ruler_section_action = Glib::RefPtr<ToggleAction>::cast_static (ActionManager::register_toggle_action (ruler_actions, X_("toggle-arrangement-ruler"), _("Arrangement"), sigc::mem_fun(*this, &Editor::toggle_ruler_visibility)));
 	ruler_marker_action = Glib::RefPtr<ToggleAction>::cast_static (ActionManager::register_toggle_action (ruler_actions, X_("toggle-marker-ruler"), _("Location Markers"), sigc::mem_fun(*this, &Editor::toggle_ruler_visibility)));
@@ -622,6 +634,8 @@ Editor::register_actions ()
 	ruler_bbt_action->set_active (true);
 	ruler_meter_action->set_active (true);
 	ruler_tempo_action->set_active (true);
+	ruler_scale_action->set_active (true);
+	ruler_chord_action->set_active (true);
 	ruler_range_action->set_active (true);
 	ruler_marker_action->set_active (true);
 

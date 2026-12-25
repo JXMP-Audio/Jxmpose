@@ -21,23 +21,22 @@
 #include <memory>
 
 #include <ytkmm/box.h>
-#include <ytkmm/scrolledwindow.h>
-#include <ytkmm/spinbutton.h>
+#include <ytkmm/label.h>
+#include <ytkmm/scrollbar.h>
 
-#include "widgets/ardour_dropdown.h"
+#include "widgets/ardour_button.h"
 
 #include "ardour_window.h"
 #include "chord_lane.h"
 #include "chord_pads.h"
+#include "instrument_selector.h"
 
 namespace ARDOUR {
-	class MidiRegion;
-	class MidiTrack;
 	class Session;
 }
 
-/** The editor of a chord-track region (bottom pane, opened by a click on the region): the region's chords as
- *  a row of blocks on top, the chord pads under it. Edits go to the editor's undo history. */
+/** The chord editor: the chords of the song as a row of blocks, below it the chord pads. The key of the pads is
+ *  the scale of the song at the selected chord. The pads sound through the first active Chord Player. */
 class ChordEditorPanel : public Gtk::VBox
 {
 public:
@@ -45,45 +44,45 @@ public:
 	~ChordEditorPanel ();
 
 	void set_session (ARDOUR::Session*);
-	void set_region (std::shared_ptr<ARDOUR::MidiTrack>, std::shared_ptr<ARDOUR::MidiRegion>);
-	std::shared_ptr<ARDOUR::MidiRegion> region () const { return _region; }
-	/** let go of the track and the region (the session closes) */
-	void clear ();
+	/** select the chord at a place; the pads get the key there */
+	void show_tick (int64_t);
 
 	/** Delete, arrows, copy / paste of chords, undo / redo; true if used */
 	bool handle_key (GdkEventKey*);
 
-	/** the key of a region's pads, kept in the session's GUI state (the score uses it as key signature) */
-	static bool load_key (std::shared_ptr<ARDOUR::MidiRegion>, int& root, int& scale);
-	static void save_key (std::shared_ptr<ARDOUR::MidiRegion>, int root, int scale);
-
 private:
-	std::shared_ptr<ARDOUR::MidiRegion> _region;
-	std::shared_ptr<ARDOUR::MidiTrack>  _track;
+	ARDOUR::Session*          _session;
+	PBD::ScopedConnectionList _connections;
+	sigc::connection          _timer;
 
-	ChordPads           _pads;
-	ChordLane           _lane;
-	Gtk::ScrolledWindow _lane_scroller;
+	ChordPads       _pads;
+	ChordLane       _lane;
+	Gtk::HScrollbar _scrollbar;
 
-	/* the chord track's output: MIDI channel and velocity of its notes (ChordGenerator) */
-	ArdourWidgets::ArdourDropdown _channel_dropdown;
-	Gtk::Adjustment               _velocity_adj;
-	Gtk::SpinButton               _velocity_spin;
-	bool                          _updating_output;
-	void output_from_track ();
-	void set_channel (int);
-	void velocity_changed ();
+	int64_t _tick; ///< the place whose key the pads have
+	int64_t _seen_selection;
+
+	Gtk::Label _scale_note; ///< the scale has no pads of its own
+
+	/* no track plays the chords: offer one */
+	Gtk::HBox                 _no_player;
+	Gtk::Label                _no_player_label;
+	InstrumentSelector        _instrument;
+	ArdourWidgets::ArdourButton _add_track;
+	void add_track ();
 
 	void insert_at_playhead (int pad);
 	void key_changed ();
+	void show_key ();
+	bool idle_update ();
+	void find_player ();
 };
 
-/** The chord editor in its own window, opened by a double-click on a chord region (one window, it follows
- *  the region double-clicked last) */
+/** The window of the chord editor, opened from the Chords row (one window) */
 class ChordEditorWindow : public ArdourWindow
 {
 public:
-	static void open (ARDOUR::Session*, std::shared_ptr<ARDOUR::MidiTrack>, std::shared_ptr<ARDOUR::MidiRegion>);
+	static void open (ARDOUR::Session*, int64_t tick);
 
 	bool on_key_press_event (GdkEventKey*);
 	bool on_delete_event (GdkEventAny*);

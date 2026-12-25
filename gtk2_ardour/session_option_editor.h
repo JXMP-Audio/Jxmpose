@@ -44,6 +44,7 @@ private:
 	ComboOption<ARDOUR::SampleFormat>* _sf;
 	EntryOption* _take_name;
 	ScaleBox* scale_widget;
+	PBD::ScopedConnection _scale_connection;
 
 	void save_defaults ();
 	void scale_change ();

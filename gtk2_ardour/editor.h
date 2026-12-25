@@ -105,6 +105,7 @@ namespace ARDOUR {
 	class Track;
 }
 
+class HarmonyRows;
 class AnalysisWindow;
 class AudioClock;
 class AudioRegionView;
@@ -795,6 +796,9 @@ private:
 
 	ArdourCanvas::Container* tempo_group;
 	ArdourCanvas::Container* meter_group;
+	ArdourCanvas::Container* scale_group;
+	ArdourCanvas::Container* chord_group;
+	HarmonyRows*             _harmony_rows; ///< the song's scale and chords
 	ArdourCanvas::Container* marker_group;
 	ArdourCanvas::Container* range_marker_group;
 	ArdourCanvas::Container* section_marker_group;
@@ -849,6 +853,8 @@ private:
 	Glib::RefPtr<Gtk::ToggleAction> ruler_bbt_action;
 	Glib::RefPtr<Gtk::ToggleAction> ruler_meter_action;
 	Glib::RefPtr<Gtk::ToggleAction> ruler_tempo_action;
+	Glib::RefPtr<Gtk::ToggleAction> ruler_scale_action;
+	Glib::RefPtr<Gtk::ToggleAction> ruler_chord_action;
 	Glib::RefPtr<Gtk::ToggleAction> ruler_range_action;
 	Glib::RefPtr<Gtk::ToggleAction> ruler_section_action;
 	Glib::RefPtr<Gtk::ToggleAction> ruler_marker_action;
@@ -929,6 +935,8 @@ private:
 	Gtk::HBox _ruler_box_bbt;
 	Gtk::HBox _ruler_box_tempo;
 	Gtk::HBox _ruler_box_meter;
+	Gtk::HBox _ruler_box_scale;
+	Gtk::HBox _ruler_box_chord;
 	Gtk::HBox _ruler_box_range;
 	Gtk::HBox _ruler_box_marker;
 	Gtk::HBox _ruler_box_section;
@@ -938,6 +946,8 @@ private:
 
 	ArdourWidgets::ArdourButton  _ruler_btn_tempo_add;
 	ArdourWidgets::ArdourButton  _ruler_btn_meter_add;
+	ArdourWidgets::ArdourButton  _ruler_btn_scale_add;
+	ArdourWidgets::ArdourButton  _ruler_btn_chord_add;
 	ArdourWidgets::ArdourButton  _ruler_btn_range_prev;
 	ArdourWidgets::ArdourButton  _ruler_btn_range_next;
 	ArdourWidgets::ArdourButton  _ruler_btn_range_add;

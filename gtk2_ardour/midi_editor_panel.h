@@ -78,6 +78,7 @@ private:
 	Gtk::ScrolledWindow score_scroller;
 	ScoreView           score_view;
 	std::shared_ptr<ARDOUR::MidiRegion> _region;
+	PBD::ScopedConnectionList           _key_connections;
 	std::shared_ptr<ARDOUR::MidiTrack>  _track;
 	Pianoroll*          _pianoroll;
 	EditorMode          _mode;

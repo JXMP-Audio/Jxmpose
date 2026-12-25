@@ -24,6 +24,7 @@
 #include "midi++/parser.h"
 
 #include "ardour/port.h"
+#include "ardour/scale_provider.h"
 #include "ardour/midi_buffer.h"
 
 namespace ARDOUR {
@@ -84,6 +85,7 @@ protected:
 private:
 	MidiBuffer*                 _buffer;
 	ScaleProvider*              _scale_provider;
+	NoteConformer               _note_conformer;
 	bool                        _resolve_required;
 	bool                        _input_active;
 	MidiFilter                  _inbound_midi_filter;

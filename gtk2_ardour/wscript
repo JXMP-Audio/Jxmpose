@@ -240,6 +240,8 @@ gtk2_ardour_sources = [
         'chord_editor_panel.cc',
         'chord_lane.cc',
         'chord_pads.cc',
+        'chord_player_window.cc',
+        'harmony_rows.cc',
         'midi_editor_panel.cc',
         'pianoroll_window.cc',
         'score_view.cc',

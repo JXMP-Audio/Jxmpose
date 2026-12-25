@@ -89,6 +89,11 @@ public:
 	ARDOUR::InstrumentInfo* instrument_info() const;
 
 	std::shared_ptr<ARDOUR::MidiTrack> midi_track() const;
+	std::vector<std::pair<double, ARDOUR::MusicalKey const*>> lines_keys () const;
+
+	int set_samples_per_pixel (double);
+	/** the places of scale changes moved on screen */
+	void update_scale_changes ();
 
 protected:
 	void setup_rec_box ();
@@ -112,5 +117,6 @@ private:
 
 	/** true if updates to the note lines and regions are currently suspended */
 	bool _updates_suspended;
+	PBD::ScopedConnection _tempo_map_connection;
 };
 

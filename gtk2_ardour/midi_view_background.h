@@ -38,6 +38,7 @@
 namespace ARDOUR {
 	class InstrumentInfo;
 	class MidiTrack;
+	class MusicalKey;
 }
 
 namespace ArdourCanvas {
@@ -87,6 +88,8 @@ class MidiViewBackground : public virtual ViewBackground
 	};
 
 	virtual std::shared_ptr<ARDOUR::MidiTrack> midi_track() const = 0;
+	/** the keys that the note lines show: from which x on each of them counts, the first from 0 */
+	virtual std::vector<std::pair<double, ARDOUR::MusicalKey const*>> lines_keys () const;
 
 	ARDOUR::NoteMode  note_mode() const { return _note_mode; }
 	void set_note_mode (ARDOUR::NoteMode nm);

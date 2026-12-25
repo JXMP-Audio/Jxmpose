@@ -20,9 +20,12 @@ main(int argc, char* argv[])
 {
 	const struct option longopts[] = {
 		{ "debug", 1, 0, 'D' },
+		{ "list", 0, 0, 'l' },
+		{ "suite", 1, 0, 's' },
 		{ 0, 0, 0, 0 }
 	};
-	const char *optstring = "D:";
+	const char *optstring = "D:ls:";
+	std::string suite; /* run only this one, e.g. SessionTest */
 	int option_index = 0;
 	int c = 0;
 
@@ -41,6 +44,18 @@ main(int argc, char* argv[])
 			if (PBD::parse_debug_options (optarg)) {
 				exit (0);
 			}
+			break;
+
+		case 'l': {
+			CppUnit::Test* all = CppUnit::TestFactoryRegistry::getRegistry ().makeTest ();
+			for (int i = 0; i < all->getChildTestCount (); ++i) {
+				std::cout << all->getChildTestAt (i)->getName () << "\n";
+			}
+			exit (0);
+		}
+
+		case 's':
+			suite = optarg;
 			break;
 		}
 	}
@@ -61,7 +76,7 @@ main(int argc, char* argv[])
 
 	CppUnit::TestRunner testrunner;
 	testrunner.addTest (CppUnit::TestFactoryRegistry::getRegistry ().makeTest ());
-	testrunner.run (testresult);
+	testrunner.run (testresult, suite);
 
 	CppUnit::CompilerOutputter compileroutputter (&collectedresults, std::cerr);
 	compileroutputter.write ();

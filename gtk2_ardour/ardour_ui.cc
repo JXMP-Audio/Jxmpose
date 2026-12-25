@@ -1519,8 +1519,7 @@ ARDOUR_UI::session_add_midi_route (
 		PluginInfoPtr instrument,
 		Plugin::PresetRecord* pset,
 		ARDOUR::PresentationInfo::order_t order,
-		bool trigger_visibility,
-		bool chord_track)
+		bool trigger_visibility)
 {
 	if (_session == 0) {
 		warning << _("You cannot add a track without a session already loaded.") << endmsg;
@@ -1542,12 +1541,6 @@ ARDOUR_UI::session_add_midi_route (
 
 			if (tracks.size() != how_many) {
 				error << string_compose(P_("could not create %1 new mixed track", "could not create %1 new mixed tracks", how_many), how_many) << endmsg;
-			}
-
-			if (chord_track) {
-				for (auto const& t : tracks) {
-					t->add_chord_generator ();
-				}
 			}
 
 		} else {
@@ -2860,10 +2853,6 @@ default_track_folder (Session* s, AddRouteDialog::TypeWanted type, PluginInfoPtr
 			rgba = 0x49c46eff;
 		}
 		break;
-	case AddRouteDialog::ChordTrack:
-		name = _("Chords");
-		rgba = 0xe0703cff;
-		break;
 	case AddRouteDialog::AudioBus:
 	case AddRouteDialog::MidiBus:
 		name = _("FX");
@@ -2913,9 +2902,7 @@ ARDOUR_UI::sort_into_type_folders ()
 		AddRouteDialog::TypeWanted type;
 		PluginInfoPtr instrument;
 		std::shared_ptr<Track> t = std::dynamic_pointer_cast<Track> (r);
-		if (t && t->chord_generator ()) {
-			type = AddRouteDialog::ChordTrack;
-		} else if (t && t->data_type () == DataType::MIDI) {
+		if (t && t->data_type () == DataType::MIDI) {
 			type = AddRouteDialog::MidiTrack;
 			std::shared_ptr<PluginInsert> pi = std::dynamic_pointer_cast<PluginInsert> (r->the_instrument ());
 			if (pi) {
@@ -3053,9 +3040,6 @@ ARDOUR_UI::add_route_dialog_response (int r)
 		break;
 	case AddRouteDialog::MidiTrack:
 		session_add_midi_route (true, route_group, count, name_template, strict_io, instrument, 0, order, trigger_visibility);
-		break;
-	case AddRouteDialog::ChordTrack:
-		session_add_midi_route (true, route_group, count, name_template, strict_io, instrument, 0, order, trigger_visibility, true);
 		break;
 	case AddRouteDialog::MidiBus:
 		session_add_midi_route (false, route_group, count, name_template, strict_io, instrument, 0, order, false);

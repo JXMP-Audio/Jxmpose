@@ -119,6 +119,7 @@
 #include "editor_cursors.h"
 #include "editor_drag.h"
 #include "editor_group_tabs.h"
+#include "harmony_rows.h"
 #include "track_folders.h"
 #include "editor_locations.h"
 #include "editor_regions.h"
@@ -246,6 +247,9 @@ Editor::Editor ()
 	, _region_peak_cursor (nullptr)
 	, tempo_group (nullptr)
 	, meter_group (nullptr)
+	, scale_group (nullptr)
+	, chord_group (nullptr)
+	, _harmony_rows (nullptr)
 	, marker_group (nullptr)
 	, range_marker_group (nullptr)
 	, section_marker_group (nullptr)
@@ -281,6 +285,8 @@ Editor::Editor ()
 	, ruler_separator (nullptr)
 	, _ruler_btn_tempo_add ("+")
 	, _ruler_btn_meter_add ("+")
+	, _ruler_btn_scale_add ("+")
+	, _ruler_btn_chord_add ("+")
 	, _ruler_btn_range_prev ("<")
 	, _ruler_btn_range_next (">")
 	, _ruler_btn_range_add ("+")
@@ -430,6 +436,12 @@ Editor::Editor ()
 
 	rtbl = setup_ruler_new (_ruler_box_meter, _ruler_labels, _("Time Signature"));
 	setup_ruler_add (rtbl, _ruler_btn_meter_add);
+
+	rtbl = setup_ruler_new (_ruler_box_scale, _ruler_labels, _("Scale"));
+	setup_ruler_add (rtbl, _ruler_btn_scale_add);
+
+	rtbl = setup_ruler_new (_ruler_box_chord, _ruler_labels, _("Chords"));
+	setup_ruler_add (rtbl, _ruler_btn_chord_add);
 
 	rtbl = setup_ruler_new (_ruler_box_range, _ruler_labels, _("Range Markers"));
 	setup_ruler_add (rtbl, _ruler_btn_range_prev, 0);
@@ -840,6 +852,7 @@ Editor::~Editor()
 	delete button_bindings;
 	delete _routes;
 	delete _route_groups;
+	delete _harmony_rows;
 	delete _track_canvas_viewport;
 	delete _drags;
 	delete nudge_clock;
@@ -913,6 +926,8 @@ Editor::dpi_reset ()
 
 	_ruler_btn_tempo_add.set_size_request (-1, (int)timebar_height -2);
 	_ruler_btn_meter_add.set_size_request (-1, (int)timebar_height -2);
+	_ruler_btn_scale_add.set_size_request (-1, (int)timebar_height -2);
+	_ruler_btn_chord_add.set_size_request (-1, (int)timebar_height -2);
 
 	_ruler_btn_range_add.set_size_request (-1, (int)timebar_height -2);
 	_ruler_btn_range_prev.set_size_request (-1, (int)timebar_height -2);
@@ -932,6 +947,7 @@ Editor::dpi_reset ()
 	minsec_ruler->set_y1 (minsec_ruler->y0() + timebar_height);
 	meter_bar->set_y1 (meter_bar->y0() + timebar_height);
 	tempo_bar->set_y1 (tempo_bar->y0() + timebar_height);
+	_harmony_rows->set_height (timebar_height);
 	marker_bar->set_y1 (marker_bar->y0() + timebar_height);
 	range_marker_bar->set_y1 (range_marker_bar->y0() + timebar_height);
 	section_marker_bar->set_y1 (section_marker_bar->y0() + timebar_height);
@@ -1323,6 +1339,7 @@ Editor::set_session (Session *t)
 		update_info_line ();
 	}
 	_summary->set_session (_session);
+	_harmony_rows->set_session (_session);
 	_vsummary->set_session (_session);
 	_group_tabs->set_session (_session);
 	_route_groups->set_session (_session);
@@ -5600,6 +5617,7 @@ Editor::session_going_away ()
 	entered_track = 0;
 	_last_update_time = 0;
 	_drags->abort ();
+	_harmony_rows->set_session (0);
 
 	_playhead_cursor->hide ();
 

@@ -35,6 +35,8 @@ RulerDialog::RulerDialog ()
 	get_vbox()->pack_start (bbt_button);
 	get_vbox()->pack_start (meter_button);
 	get_vbox()->pack_start (tempo_button);
+	get_vbox()->pack_start (scale_button);
+	get_vbox()->pack_start (chord_button);
 	get_vbox()->pack_start (range_button);
 	get_vbox()->pack_start (mark_button);
 	get_vbox()->pack_start (section_button);
@@ -48,6 +50,8 @@ RulerDialog::RulerDialog ()
 	connect_action (bbt_button, "bbt-ruler");
 	connect_action (tempo_button, "tempo-ruler");
 	connect_action (meter_button, "meter-ruler");
+	connect_action (scale_button, "scale-ruler");
+	connect_action (chord_button, "chord-ruler");
 	connect_action (range_button, "range-ruler");
 	connect_action (mark_button, "marker-ruler");
 	connect_action (section_button, "arrangement-ruler");
