@@ -2490,7 +2490,7 @@ ProcessorBox::show_processor_menu (int arg)
 
 	ActionManager::get_action (X_("ProcessorMenu"), "newplugin")->set_sensitive (!_route->is_surround_master ());
 	ActionManager::get_action (X_("ProcessorMenu"), "newinsert")->set_sensitive (!_route->is_monitor () && !_route->is_foldbackbus () && !_route->is_surround_master ());
-	ActionManager::get_action (X_("ProcessorMenu"), "newchordplayer")->set_sensitive (_route->n_inputs ().n_midi () > 0 && !_route->is_singleton () && !_route->chord_player ());
+	ActionManager::get_action (X_("ProcessorMenu"), "newchordplayer")->set_sensitive (!_route->is_singleton ());
 	ActionManager::get_action (X_("ProcessorMenu"), "newsend")->set_sensitive (!_route->is_monitor () && !_route->is_foldbackbus () && !_route->is_surround_master ());
 
 	ProcessorEntry* single_selection = 0;
@@ -2966,6 +2966,20 @@ ProcessorBox::choose_insert ()
 {
 	std::shared_ptr<Processor> processor (new PortInsert (*_session, _route->pannable(), _route->mute_master()));
 	_route->add_processor_by_index (processor, _placement);
+}
+
+void
+ProcessorBox::choose_chord_player ()
+{
+	std::shared_ptr<Processor> processor (new ChordPlayer (*_session));
+	int const rv = _route->add_processor_by_index (processor, _placement);
+	if (rv == 0) {
+		_session->set_dirty ();
+		return;
+	}
+	MessageDialog am (rv == -1 && _session->actively_recording () ? _("Cannot add a Chord Player while recording")
+	                                                              : _("The Chord Player does not fit here: what comes after it cannot take its MIDI."));
+	am.run ();
 }
 
 /* Caller must not hold process lock */
@@ -3939,8 +3953,8 @@ ProcessorBox::paste_processor_state (const XMLNodeList& nlist, std::shared_ptr<P
 
 			} else if (type->value() == "chordplayer") {
 
-				if (_route->chord_player () || _route->n_inputs ().n_midi () == 0) {
-					continue; /* one is enough, and there must be MIDI */
+				if (_route->is_singleton ()) {
+					continue; /* not on the master or monitor bus */
 				}
 
 				XMLNode n (**niter);
@@ -4383,7 +4397,7 @@ ProcessorBox::register_actions ()
 	ActionManager::engine_sensitive_actions.push_back (act);
 	ActionManager::register_action (processor_box_actions, X_("newchordplayer"), _("New Chord Player"), [] () {
 		if (_current_processor_box && _current_processor_box->_route) {
-			_current_processor_box->_route->add_chord_player ();
+			_current_processor_box->choose_chord_player ();
 		}
 	});
 	act = ActionManager::register_action (processor_box_actions, X_("newsend"), _("New External Send ..."),

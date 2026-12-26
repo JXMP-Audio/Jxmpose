@@ -631,9 +631,10 @@ MidiTrack::content_fingerprint () const
 		}
 	}
 
-	std::shared_ptr<ChordPlayer> cp = chord_player ();
-	if (cp && cp->active ()) {
-		add (cp->fingerprint ());
+	for (auto const& cp : chord_players ()) {
+		if (cp->active ()) {
+			add (cp->fingerprint ());
+		}
 	}
 
 	return h;
@@ -664,7 +665,7 @@ void
 MidiTrack::watch_frozen_content ()
 {
 	/* the notes: see DiskReader::MidiRendered */
-	if (std::shared_ptr<ChordPlayer> cp = chord_player ()) {
+	for (auto const& cp : chord_players ()) {
 		cp->Changed.connect_same_thread (_frozen_connections, std::bind (&MidiTrack::check_frozen_content, this));
 	}
 }

@@ -54,6 +54,7 @@ ChordPlayer::ChordPlayer (Session& s)
 	, _audition_seen (0)
 	, _audition_channel (0)
 	, _quiet (true)
+	, _held (false)
 {
 	_audition[0] = 0;
 	_audition[1] = 0;
@@ -75,6 +76,10 @@ bool
 ChordPlayer::can_support_io_configuration (const ChanCount& in, ChanCount& out)
 {
 	out = in;
+	if (out.n_midi () == 0) {
+		/* on an audio track, or after an instrument */
+		out.set (DataType::MIDI, 1);
+	}
 	return true;
 }
 
@@ -246,6 +251,19 @@ void
 ChordPlayer::retire ()
 {
 	deactivate ();
+	wait_until_quiet ();
+}
+
+void
+ChordPlayer::hold ()
+{
+	_held = true;
+	wait_until_quiet ();
+}
+
+void
+ChordPlayer::wait_until_quiet ()
+{
 	/* the process thread ends the notes; without a running engine nothing sounds */
 	for (int i = 0; i < 50 && !_quiet; ++i) {
 		g_usleep (5000);
@@ -357,15 +375,23 @@ ChordPlayer::run_audition (MidiBuffer& buf, bool active)
 void
 ChordPlayer::run (BufferSet& bufs, samplepos_t start_sample, samplepos_t end_sample, double speed, pframes_t nframes, bool)
 {
-	if (bufs.count ().n_midi () == 0 || nframes == 0) {
+	if (nframes == 0) {
 		return;
+	}
+	if (bufs.count ().n_midi () == 0) {
+		if (bufs.available ().n_midi () == 0) {
+			return;
+		}
+		/* the channel that it adds, see can_support_io_configuration () */
+		bufs.set_count (ChanCount::max (bufs.count (), ChanCount (DataType::MIDI, 1)));
+		bufs.get_midi (0).clear ();
 	}
 	MidiBuffer& buf = bufs.get_midi (0);
 
 	std::shared_ptr<Timeline const> tl = _timeline.reader ();
 	const uint8_t                   ch = _channel.load ();
 
-	const bool active = check_active ();
+	const bool active = check_active () && !_held;
 	run_audition (buf, active);
 
 	if (!active || speed <= 0 || end_sample <= start_sample) {

@@ -34,8 +34,8 @@ namespace ARDOUR {
 
 class Region;
 
-/** The chord player, an insert of a MIDI track or bus: plays the chords of the song (SongHarmony) as MIDI notes
- *  for the instrument after it, added to the notes that pass through.
+/** The chord player, an insert at any place of a track or bus: plays the chords of the song (SongHarmony) as MIDI notes
+ *  for the instrument after it, added to the notes that pass through. Where there is no MIDI it adds a MIDI channel.
  *  The chords are flattened to a timeline in samples outside the process thread (RCU); run() only walks it.
  *  Starting inside a chord sounds it at once (chase); a jump, stop or timeline change ends all sounding notes. */
 class LIBARDOUR_API ChordPlayer : public Processor
@@ -66,6 +66,11 @@ public:
 
 	/** end the notes that sound and play no more, before it is taken out of a track (not from the process thread) */
 	void retire ();
+
+	/** end the notes that sound and be silent until release (), while it moves to another place in its track:
+	 *  the instrument that got the note-ons must get the note-offs (not from the process thread) */
+	void hold ();
+	void release () { _held = false; }
 
 	/** a plain MIDI region with the notes of some chords, in a new MIDI source of the session. Times of the
 	 *  chords are from the start of the source, `length` in ticks; null without chords */
@@ -112,6 +117,9 @@ private:
 
 	PBD::ScopedConnectionList _connections;
 
+	std::atomic<bool> _held;  ///< see hold ()
+
+	void wait_until_quiet ();
 	void rebuild ();
 	void all_off (MidiBuffer&, samplepos_t when);
 	void note (MidiBuffer&, samplepos_t when, uint8_t pitch, bool on);

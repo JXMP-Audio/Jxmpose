@@ -236,8 +236,9 @@ public:
 	std::shared_ptr<const PeakMeter> peak_meter() const { return _meter; }
 	std::shared_ptr<PeakMeter> shared_peak_meter() const { return _meter; }
 	std::shared_ptr<TriggerBox> triggerbox() const { return _triggerbox; }
-	/** set on chord tracks: plays the chord events of the regions as notes */
-	/** the insert that plays the chords of the song, null without one */
+	/** the inserts that play the chords of the song */
+	std::vector<std::shared_ptr<ChordPlayer>> chord_players () const;
+	/** the first one that is not bypassed, else the first one, null without any */
 	std::shared_ptr<ChordPlayer> chord_player () const;
 	int                          add_chord_player ();
 	/** loaded as a chord track of an older session (Session::convert_chord_tracks ()) */

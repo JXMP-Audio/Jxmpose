@@ -34,10 +34,15 @@ the markers too.
 
 ## Hear the chords: the Chord Player
 
-In the mixer, right-click the inserts of a MIDI track or MIDI bus ›
-**New Chord Player**. It goes before the instrument, one per track; as many
-tracks as you like can play the same chords. Its notes are added to those on
-the track. Bypass, move and remove it like a plugin.
+In the mixer, right-click the inserts of any track or bus (not the master) ›
+**New Chord Player**. It goes where you clicked, like a plugin, and you can
+drag, copy, bypass and remove it like one. Its notes are added to the MIDI at
+that place; where there is only audio, it adds a MIDI channel.
+
+It plays the instruments and MIDI effects **after** it, so put it above the
+instrument. With nothing after it that takes MIDI, its notes go to the track's
+MIDI output. A track can have several, for example with different octaves, and
+as many tracks as you like can play the same chords.
 
 Double-click it for its **MIDI channel**, **Velocity** and **Octave**, and for
 **Render Chords to MIDI**.

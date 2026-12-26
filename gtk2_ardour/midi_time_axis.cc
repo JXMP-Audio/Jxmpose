@@ -733,7 +733,7 @@ MidiTimeAxisView::append_extra_display_menu_items ()
 	MenuList& items = display_menu->items();
 
 	if (midi_track ()->chord_player ()) {
-		items.push_back (MenuElem (_("Render Chords to MIDI"), [this] () { ChordPlayerWindow::render_chords_to_midi (_session, _route); }));
+		items.push_back (MenuElem (_("Render Chords to MIDI"), [this] () { ChordPlayerWindow::render_chords_to_midi (_session, _route, _route->chord_player ()); }));
 		items.push_back (SeparatorElem ());
 	}
 

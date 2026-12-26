@@ -557,6 +557,7 @@ private:
 	void send_io_finished (IOSelector::Result, std::weak_ptr<ARDOUR::Processor>, IOSelectorWindow*);
 	void return_io_finished (IOSelector::Result, std::weak_ptr<ARDOUR::Processor>, IOSelectorWindow*);
 	void choose_insert ();
+	void choose_chord_player ();
 	void choose_plugin ();
 	bool use_plugins (const SelectedPlugins&);
 

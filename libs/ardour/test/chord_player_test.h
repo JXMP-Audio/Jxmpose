@@ -13,6 +13,9 @@ class ChordPlayerTest : public TestNeedingSession
 	CPPUNIT_TEST (twoPlayers);
 	CPPUNIT_TEST (audition);
 	CPPUNIT_TEST (onTracks);
+	CPPUNIT_TEST (anywhere);
+	CPPUNIT_TEST (addsMidi);
+	CPPUNIT_TEST (holdWhileMoving);
 	CPPUNIT_TEST (render);
 	CPPUNIT_TEST_SUITE_END ();
 
@@ -26,5 +29,8 @@ public:
 	void twoPlayers ();
 	void audition ();
 	void onTracks ();
+	void anywhere ();
+	void addsMidi ();
+	void holdWhileMoving ();
 	void render ();
 };

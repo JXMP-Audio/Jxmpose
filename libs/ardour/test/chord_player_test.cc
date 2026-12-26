@@ -1,5 +1,7 @@
 #include <set>
 
+#include "ardour/amp.h"
+#include "ardour/audio_track.h"
 #include "ardour/buffer_set.h"
 #include "ardour/chord_player.h"
 #include "ardour/midi_buffer.h"
@@ -241,6 +243,117 @@ ChordPlayerTest::onTracks ()
 	CPPUNIT_ASSERT (t->chord_player ());
 	CPPUNIT_ASSERT_EQUAL (77, (int) t->chord_player ()->velocity ());
 	CPPUNIT_ASSERT (!t->was_chord_track ());
+}
+
+/** at any place, several of them, also on an audio track; and saved that way */
+void
+ChordPlayerTest::anywhere ()
+{
+	ChanCount const            midi (DataType::MIDI, 1);
+	std::shared_ptr<Route>     m = _session->new_midi_track (midi, midi, false, std::shared_ptr<PluginInfo> (), 0, std::shared_ptr<RouteGroup> (), 1, "Pad", PresentationInfo::max_order, Normal, true).front ();
+	std::shared_ptr<Route>     a = _session->new_audio_track (2, 2, std::shared_ptr<RouteGroup> (), 1, "Audio", PresentationInfo::max_order, Normal, true).front ();
+
+	for (auto const& r : { m, a }) {
+		std::shared_ptr<ChordPlayer> pre (new ChordPlayer (*_session));
+		std::shared_ptr<ChordPlayer> post (new ChordPlayer (*_session));
+		pre->set_octave (1);
+		post->set_octave (-1);
+		CPPUNIT_ASSERT_EQUAL (0, r->add_processor_by_index (pre, 0));
+		CPPUNIT_ASSERT_EQUAL (0, r->add_processor_by_index (post, -1));
+
+		auto check = [&] () {
+			std::vector<std::shared_ptr<ChordPlayer>> const all (r->chord_players ());
+			CPPUNIT_ASSERT_EQUAL ((size_t) 2, all.size ());
+			CPPUNIT_ASSERT_EQUAL (1, all[0]->octave ());
+			CPPUNIT_ASSERT_EQUAL (-1, all[1]->octave ());
+			CPPUNIT_ASSERT_EQUAL ((uint32_t) 1, all[0]->output_streams ().n_midi ());
+			CPPUNIT_ASSERT_EQUAL ((uint32_t) (r == a ? 2 : 0), all[1]->output_streams ().n_audio ());
+			/* one on each side of the fader */
+			std::vector<Processor*> order;
+			r->foreach_processor ([&] (std::weak_ptr<Processor> w) { order.push_back (w.lock ().get ()); });
+			auto pos = [&] (Processor* p) { return std::find (order.begin (), order.end (), p) - order.begin (); };
+			CPPUNIT_ASSERT (pos (all[0].get ()) < pos (r->amp ().get ()));
+			CPPUNIT_ASSERT (pos (all[1].get ()) > pos (r->amp ().get ()));
+		};
+		check ();
+
+		/* the first that is not bypassed */
+		CPPUNIT_ASSERT (r->chord_player () == pre);
+		pre->deactivate ();
+		CPPUNIT_ASSERT (r->chord_player () == post);
+		pre->activate ();
+
+		std::unique_ptr<XMLNode> n (&r->get_state ());
+		CPPUNIT_ASSERT_EQUAL (0, r->remove_processor (pre));
+		CPPUNIT_ASSERT_EQUAL (0, r->remove_processor (post));
+		CPPUNIT_ASSERT (r->chord_players ().empty ());
+		r->set_state (*n, PBD::Stateful::current_state_version);
+		check ();
+
+		/* swapped by a drag */
+		std::vector<std::shared_ptr<ChordPlayer>> const all (r->chord_players ());
+		Route::ProcessorList                            order;
+		r->foreach_processor ([&] (std::weak_ptr<Processor> w) {
+			std::shared_ptr<Processor> p (w.lock ());
+			if (p->display_to_user ()) {
+				order.push_back (p == all[0] ? all[1] : p == all[1] ? all[0] : p);
+			}
+		});
+		CPPUNIT_ASSERT_EQUAL (0, r->reorder_processors (order));
+		for (int i = 0; i < 100 && r->chord_players ()[0] != all[1]; ++i) {
+			g_usleep (10000); /* done by the process thread */
+		}
+		CPPUNIT_ASSERT (r->chord_players ()[0] == all[1]);
+		CPPUNIT_ASSERT (r->chord_players ()[1] == all[0]);
+	}
+}
+
+/** where there is only audio */
+void
+ChordPlayerTest::addsMidi ()
+{
+	_session->harmony ().set_chords ({ ev (0, 4 * Q, 0) });
+	Runner    r (*_session);
+	ChanCount out;
+	CPPUNIT_ASSERT (r.player.can_support_io_configuration (ChanCount (DataType::AUDIO, 2), out));
+	CPPUNIT_ASSERT (out == ChanCount::max (ChanCount (DataType::AUDIO, 2), ChanCount (DataType::MIDI, 1)));
+	CPPUNIT_ASSERT (r.player.can_support_io_configuration (ChanCount (DataType::MIDI, 2), out));
+	CPPUNIT_ASSERT (out == ChanCount (DataType::MIDI, 2));
+
+	r.bufs.ensure_buffers (DataType::AUDIO, 2, 8192);
+	for (int i = 0; i < 3; ++i) {
+		/* notes left in the buffer by others are not heard again */
+		uint8_t d[3] = { 0x90, 1, 1 };
+		r.bufs.set_count (ChanCount (DataType::MIDI, 1));
+		r.bufs.get_midi (0).insert_event (Evoral::Event<samplepos_t> (Evoral::MIDI_EVENT, 0, 3, d));
+		r.bufs.set_count (ChanCount (DataType::AUDIO, 2));
+		r.player.run (r.bufs, i * 1024, (i + 1) * 1024, 1.0, 1024, true);
+		CPPUNIT_ASSERT_EQUAL ((uint32_t) 1, r.bufs.count ().n_midi ());
+		CPPUNIT_ASSERT_EQUAL ((uint32_t) 2, r.bufs.count ().n_audio ());
+		std::set<int> on;
+		for (auto const& e : r.bufs.get_midi (0)) {
+			CPPUNIT_ASSERT (e.is_note_on ());
+			on.insert (e.buffer ()[1]);
+		}
+		CPPUNIT_ASSERT (on == (i ? std::set<int> () : notes (0)));
+	}
+}
+
+void
+ChordPlayerTest::holdWhileMoving ()
+{
+	_session->harmony ().set_chords ({ ev (0, 4 * Q, 0) });
+	Runner r (*_session);
+	r.cycle (0, 1024);
+	CPPUNIT_ASSERT (r.on == notes (0));
+	r.player.hold (); /* nobody runs it here: gives up waiting */
+	r.cycle (1024, 1024);
+	CPPUNIT_ASSERT (r.on.empty ());
+	r.cycle (2048, 1024);
+	CPPUNIT_ASSERT (r.on.empty ());
+	r.player.release ();
+	r.cycle (3072, 1024);
+	CPPUNIT_ASSERT (r.on == notes (0)); /* goes on in the chord */
 }
 
 void

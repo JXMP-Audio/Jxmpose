@@ -42,7 +42,7 @@ public:
 
 	/** the chords as plain notes on a new MIDI track below, with the same instrument; the player is bypassed
 	 *  then, so they do not sound twice */
-	static void render_chords_to_midi (ARDOUR::Session*, std::shared_ptr<ARDOUR::Route>);
+	static void render_chords_to_midi (ARDOUR::Session*, std::shared_ptr<ARDOUR::Route>, std::shared_ptr<ARDOUR::ChordPlayer>);
 
 private:
 	std::weak_ptr<ARDOUR::Route>       _route;

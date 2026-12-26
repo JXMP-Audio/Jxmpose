@@ -93,7 +93,7 @@ ChordPlayerWindow::ChordPlayerWindow (Session* s, std::shared_ptr<Route> r, std:
 	_edit.signal_clicked.connect ([this] () { ChordEditorWindow::open (_session, 0); });
 	_render.signal_clicked.connect ([this] () {
 		if (std::shared_ptr<Route> r = _route.lock ()) {
-			render_chords_to_midi (_session, r);
+			render_chords_to_midi (_session, r, _player.lock ());
 		}
 	});
 	ArdourWidgets::set_tooltip (_render, _("Write the chords as notes to a new MIDI track, and bypass this Chord Player"));
@@ -138,10 +138,9 @@ ChordPlayerWindow::change (std::function<void (ChordPlayer&)> const& f)
 }
 
 void
-ChordPlayerWindow::render_chords_to_midi (Session* s, std::shared_ptr<Route> r)
+ChordPlayerWindow::render_chords_to_midi (Session* s, std::shared_ptr<Route> r, std::shared_ptr<ChordPlayer> p)
 {
-	std::shared_ptr<ChordPlayer> p = r ? r->chord_player () : std::shared_ptr<ChordPlayer> ();
-	if (!s || !p) {
+	if (!s || !r || !p) {
 		return;
 	}
 	std::vector<ChordTheory::Event> ev (s->harmony ().chords ());
