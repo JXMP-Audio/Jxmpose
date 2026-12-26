@@ -253,13 +253,14 @@ MusicalMode::set_state (XMLNode const & node)
 		return -1;
 	}
 
-	if (!node.get_property (X_("tuning"), _tuning)) {
+	try {
+		if (!node.get_property (X_("tuning"), _tuning) || !node.get_property (X_("type"), _type)) {
+			return -1;
+		}
+	} catch (unknown_enumeration const &) {
 		return -1;
 	}
 	if (!node.get_property (X_("ring"), _ring_id)) {
-		return -1;
-	}
-	if (!node.get_property (X_("type"), _type)) {
 		return -1;
 	}
 	if (!node.get_property (X_("name"), _name)) {
@@ -524,12 +525,57 @@ MusicalKey::MusicalKey (MusicalKey const & other)
 
 MusicalKey::MusicalKey (XMLNode const & node)
 	: MusicalMode (node)
+	, _root (0)
 {
-	if (!node.get_property (X_("root"), _root)) {
+	if (set_root_and_notes (node)) {
 		throw failed_constructor ();
 	}
+}
 
-	as_midi (_root, _midi_notes);
+/** The root and the MIDI notes, for a mode that was just loaded.
+ *
+ * A session file can hold anything, but the users of a key count on a root
+ * within the octave, and on MIDI notes in ascending order.
+ */
+int
+MusicalKey::set_root_and_notes (XMLNode const & node)
+{
+	float root;
+
+	if (!node.get_property (X_("root"), root) || !std::isfinite (root) || std::fabs (root) > 127) {
+		return -1;
+	}
+
+	switch (_tuning) {
+	case TwelveTone:
+		root = ((int (root) % 12) + 12) % 12;
+		break;
+	}
+
+	const float limit = (_type == PitchClass) ? 12 : 128;
+
+	if (_type == PitchClass || _type == MidiNote) {
+		for (auto e : _elements) {
+			if (!(e >= 0 && e < limit)) { /* also true for NaN */
+				return -1;
+			}
+		}
+		if (!std::is_sorted (_elements.begin(), _elements.end())) {
+			return -1;
+		}
+	}
+
+	std::vector<int> notes;
+	as_midi (root, notes);
+
+	if (notes.empty()) {
+		return -1;
+	}
+
+	_root = root;
+	_midi_notes = notes;
+
+	return 0;
 }
 
 float
@@ -696,7 +742,5 @@ MusicalKey::set_state (XMLNode const & node)
 		return -1;
 	}
 
-	node.get_property (X_("root"), _root);
-
-	return 0;
+	return set_root_and_notes (node);
 }

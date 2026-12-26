@@ -16,6 +16,8 @@
  * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
  */
 
+#include "pbd/failed_constructor.h"
+
 #include "ardour/scale.h"
 #include "ardour/scale_provider.h"
 #include "ardour/types_convert.h"
@@ -153,7 +155,11 @@ ScaleProvider::set_state (const XMLNode& node, int /*version*/)
 	delete _key;
 	_key = nullptr;
 	if (k) {
-		_key = new MusicalKey (*k);
+		try {
+			_key = new MusicalKey (*k);
+		} catch (failed_constructor const&) {
+			/* a damaged key is left out */
+		}
 	}
 
 	node.get_property (X_("key-enforcement"), _key_enforcement_policy);

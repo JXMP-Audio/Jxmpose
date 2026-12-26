@@ -91,6 +91,44 @@ SongHarmonyTest::stateRoundTrip ()
 }
 
 void
+SongHarmonyTest::damagedKeys ()
+{
+	/* load a D major with one property changed; "-" if it is left out */
+	auto load = [] (char const* property, std::string const& value) {
+		SongHarmony a, b;
+		a.set_scale_at (0, MusicalKey (2, "Major"));
+		std::unique_ptr<XMLNode> n (&a.get_state ());
+		n->child ("Scale")->child (MusicalMode::xml_node_name)->set_property (property, value);
+		CPPUNIT_ASSERT_EQUAL (0, b.set_state (*n, 0));
+
+		/* tracks have keys too */
+		XMLNode       t (ScaleProvider::xml_node_name);
+		ScaleProvider p (nullptr);
+		t.add_child_copy (*n->child ("Scale")->child (MusicalMode::xml_node_name));
+		CPPUNIT_ASSERT_EQUAL (0, p.set_state (t, 0));
+		CPPUNIT_ASSERT_EQUAL (b.has_scales (), p.key () != nullptr);
+
+		return b.has_scales () ? show_scales (b) : std::string ("-");
+	};
+
+	SAME ("0:2", load ("root", "2"));
+	SAME ("0:2", load ("root", "62")); /* a note number */
+	SAME ("0:11", load ("root", "-1"));
+	SAME ("-", load ("root", "nan"));
+	SAME ("-", load ("root", "inf"));
+	SAME ("-", load ("root", "1e30"));
+
+	SAME ("0:2", load ("elements", "0,2,4,5,7,9,11"));
+	SAME ("-", load ("elements", "200"));
+	SAME ("-", load ("elements", "0,-5"));
+	SAME ("-", load ("elements", "0,12"));
+	SAME ("-", load ("elements", "0,7,4"));
+
+	SAME ("-", load ("type", "RatioSteps")); /* it has no MIDI notes */
+	SAME ("-", load ("type", "Nonsense"));
+}
+
+void
 SongHarmonyTest::sectionDelete ()
 {
 	SongHarmony h;
