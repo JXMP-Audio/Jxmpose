@@ -68,6 +68,9 @@ VST3HWNDPluginUI::view_realized ()
 	}
 	_view_realized = true;
 
+	/* the SDK asks for it right after attached (); the view may resize itself here */
+	set_content_scale ();
+
 	ViewRect rect;
 	if (view->getSize (&rect) == kResultOk) {
 		_req_width  = rect.right - rect.left;

@@ -254,6 +254,7 @@ gtk2_ardour_sources = [
         'plugin_scan_dialog.cc',
         'plugin_setup_dialog.cc',
         'plugin_selector.cc',
+        'plugin_key_capture.cc',
         'plugin_ui.cc',
         'plugin_dspload_ui.cc',
         'plugin_dspload_window.cc',

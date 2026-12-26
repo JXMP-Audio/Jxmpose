@@ -22,6 +22,10 @@
 #include "ardour/session.h"
 #include "ardour/vst3_plugin.h"
 
+#include <ydk/gdkkeysyms.h>
+
+#include "pluginterfaces/gui/iplugviewcontentscalesupport.h"
+
 #include "gtkmm2ext/gui_thread.h"
 
 #include "timers.h"
@@ -34,6 +38,7 @@ using namespace Steinberg;
 #ifdef PLATFORM_WINDOWS
 DEF_CLASS_IID (Presonus::IPlugInViewScaling)
 #endif
+DEF_CLASS_IID (IPlugViewContentScaleSupport)
 
 VST3PluginUI::VST3PluginUI (std::shared_ptr<PlugInsertBase> pib, std::shared_ptr<VST3Plugin> vst3)
 	: PlugUIBase (pib)
@@ -91,8 +96,7 @@ VST3PluginUI::resizable ()
 bool
 VST3PluginUI::non_gtk_gui() const
 {
-	/* return true to enable forward_key_event */
-	return false;
+	return true;
 }
 
 int
@@ -101,13 +105,32 @@ VST3PluginUI::package (Gtk::Window& win)
 	win.signal_map_event().connect (sigc::mem_fun(*this, &VST3PluginUI::start_updating));
 	win.signal_unmap_event().connect (sigc::mem_fun(*this, &VST3PluginUI::stop_updating));
 
-	IPlugView* view = _vst3->view ();
-	FUnknownPtr<Presonus::IPlugInViewScaling> vs (view);
-	if (vs) {
-		vs->setContentScaleFactor (UIConfiguration::instance().get_ui_scale ());
-	}
+	set_content_scale ();
 
 	return 0;
+}
+
+void
+VST3PluginUI::set_content_scale ()
+{
+	IPlugView* view = _vst3->view ();
+	if (!view) {
+		return;
+	}
+
+	const float scale = UIConfiguration::instance().get_ui_scale ();
+
+	/* the interface of the VST3 SDK, most plugins have this one */
+	FUnknownPtr<IPlugViewContentScaleSupport> cs (view);
+	if (cs) {
+		cs->setContentScaleFactor (scale);
+		return;
+	}
+
+	FUnknownPtr<Presonus::IPlugInViewScaling> vs (view);
+	if (vs) {
+		vs->setContentScaleFactor (scale);
+	}
 }
 
 bool
@@ -132,30 +155,63 @@ VST3PluginUI::parameter_update ()
 	_vst3->update_contoller_param ();
 }
 
+/* VirtualKeyCodes of the VST3 SDK (pluginterfaces/base/keycodes.h, not in our copy) */
+static int16
+vst3_virtual_key (guint keyval)
+{
+	switch (keyval) {
+		case GDK_BackSpace: return 1;
+		case GDK_Tab:       return 2;
+		case GDK_Return:    return 4;
+		case GDK_Escape:    return 6;
+		case GDK_space:     return 7;
+		case GDK_End:       return 9;
+		case GDK_Home:      return 10;
+		case GDK_Left:      return 11;
+		case GDK_Up:        return 12;
+		case GDK_Right:     return 13;
+		case GDK_Down:      return 14;
+		case GDK_Page_Up:   return 15;
+		case GDK_Page_Down: return 16;
+		case GDK_KP_Enter:  return 19;
+		case GDK_Insert:    return 21;
+		case GDK_Delete:    return 22;
+		default:            return 0;
+	}
+}
+
 void
 VST3PluginUI::forward_key_event (GdkEventKey* ev)
 {
 	/* NB VST3NSViewPluginUI overrides this */
-#if 0 // -> non_gtk_gui () -> true
-	// TODO: map key-events
 	IPlugView* view = _vst3->view ();
-	switch (gdk_key->type) {
-		case GDK_KEY_PRESS:
-			/* onKeyDown (char16 key, int16 keyCode, int16 modifiers)
-			 * key: unicode code of key
-			 * keyCode: virtual keycode for non ascii keys - see VirtualKeyCodes in keycodes.h
-			 * modifiers	: any combination of modifiers - see KeyModifier in keycodes.h
-			 */
-			view->onKeyDown (ev->keyval, ev->hardware_keycode, ev->state);
-			break;
-		case GDK_KEY_RELEASE:
-			//view->onKeyUp (key, keyCode, modifiers);
-			break;
-			break;
-		default:
-			return;
+	if (!view) {
+		return;
 	}
-#endif
+
+	const int16  code = vst3_virtual_key (ev->keyval);
+	const char16 key  = gdk_keyval_to_unicode (ev->keyval);
+	if (!code && !key) {
+		return;
+	}
+
+	/* KeyModifier: shift, alt, command (Ctrl on Windows and Linux) */
+	int16 mods = 0;
+	if (ev->state & GDK_SHIFT_MASK) {
+		mods |= 1 << 0;
+	}
+	if (ev->state & GDK_MOD1_MASK) {
+		mods |= 1 << 1;
+	}
+	if (ev->state & GDK_CONTROL_MASK) {
+		mods |= 1 << 2;
+	}
+
+	if (ev->type == GDK_KEY_PRESS) {
+		view->onKeyDown (key, code, mods);
+	} else {
+		view->onKeyUp (key, code, mods);
+	}
 }
 
 bool

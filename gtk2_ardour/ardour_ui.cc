@@ -217,8 +217,7 @@ ask_about_configuration_copy (string const & old_dir, string const & new_dir, in
 {
 #ifndef __APPLE__
 	/* guess screen scaling */
-	UIConfiguration::instance ().set_font_scale (1024 * guess_default_ui_scale ());
-	UIConfiguration::instance ().reset_dpi ();
+	apply_ui_scale ();
 #endif
 
 	ArdourMessageDialog msg (string_compose (
@@ -472,7 +471,7 @@ ARDOUR_UI::ARDOUR_UI (int *argcp, char **argvp[], const char* localedir)
 
 	SessionEvent::create_per_thread_pool ("GUI", 4096);
 
-	UIConfiguration::instance().reset_dpi ();
+	apply_ui_scale ();
 
 	TimeAxisViewItem::set_constant_heights ();
 

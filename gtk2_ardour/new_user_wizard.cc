@@ -154,49 +154,7 @@ using the program.</span> \
 	vbox->set_border_width (24);
 	vbox->pack_start (*foomatic, true, true, 12);
 
-#ifndef __APPLE__
-	Label* barmatic = manage (new Label);
-	barmatic->set_markup (_("<span size=\"larger\">GUI and Font scaling:</span>"));
-
-	Label* bazmatic = manage (new Label);
-	bazmatic->set_markup (_("<small><i>This can later be changed in Preferences &gt; Appearance.</i></small>"));
-
-	ui_font_scale.append (_("100%"));
-	ui_font_scale.append (_("150%"));
-	ui_font_scale.append (_("200%"));
-	ui_font_scale.append (_("250%"));
-	ui_font_scale.set_active_text (_("100%"));
-
-	HBox* hbox = manage (new HBox);
-	HBox* cbox = manage (new HBox);
-
-	hbox->pack_start (*barmatic, false, false);
-	hbox->pack_start (ui_font_scale, false, false);
-	cbox->pack_start (*hbox, true, false);
-
-	vbox->pack_start (*cbox, false, false, 2);
-	vbox->pack_start (*bazmatic, false, false);
-
-	ui_font_scale.show ();
-	barmatic->show ();
-	bazmatic->show ();
-	hbox->show ();
-	cbox->show ();
-
-	int ui_scale = guess_default_ui_scale ();
-	if (ui_scale <= 100) {
-		ui_font_scale.set_active (0); // 100%
-	} else if (ui_scale <= 150) {
-		ui_font_scale.set_active (1); // 150%
-	} else if (ui_scale <= 200) {
-		ui_font_scale.set_active (2); // 200%
-	} else {
-		ui_font_scale.set_active (3); // 250%
-	}
-	rescale_ui ();
-
-	ui_font_scale.signal_changed ().connect (sigc::mem_fun (*this, &NewUserWizard::rescale_ui));
-#endif
+	ARDOUR_UI_UTILS::apply_ui_scale ();
 
 	foomatic->show ();
 	vbox->show ();
@@ -206,18 +164,6 @@ using the program.</span> \
 	set_page_title (*vbox, string_compose (_("Welcome to %1"), PROGRAM_NAME));
 	set_page_header_image (*vbox, icon_pixbuf);
 	set_page_complete (*vbox, true);
-}
-
-void
-NewUserWizard::rescale_ui ()
-{
-	int rn = ui_font_scale.get_active_row_number ();
-	if (rn < 0) {
-		return;
-	}
-	float ui_scale = 100 + rn * 50;
-	UIConfiguration::instance ().set_font_scale (1024 * ui_scale);
-	UIConfiguration::instance ().reset_dpi ();
 }
 
 void

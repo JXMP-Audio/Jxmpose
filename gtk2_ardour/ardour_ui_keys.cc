@@ -177,6 +177,20 @@ ARDOUR_UI::key_press_focus_accelerator_handler (Gtk::Window& window, GdkEventKey
 		}
 	}
 
+	/* Likewise in a text field: these belong to the text, not to the editor or mixer */
+	if (focus && GTK_IS_ENTRY (focus) && ((ev->state & mask) == Keyboard::PrimaryModifier)) {
+		switch (gdk_keyval_to_lower (ev->keyval)) {
+		case GDK_a:
+		case GDK_x:
+		case GDK_c:
+		case GDK_v:
+			cutcopypaste = true;
+			break;
+		default:
+			break;
+		}
+	}
+
 	/* This exists to allow us to override the way GTK handles
 	   key events. The normal sequence is:
 
