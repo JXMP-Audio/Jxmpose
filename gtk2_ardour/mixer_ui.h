@@ -96,8 +96,6 @@ public:
 	XMLNode& get_state () const;
 	int set_state (const XMLNode&, int /* version */);
 
-	void save_plugin_order_file ();
-
 	void show_strip (MixerStrip *);
 	void hide_strip (MixerStrip *);
 
