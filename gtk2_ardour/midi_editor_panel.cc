@@ -487,6 +487,13 @@ MidiEditorPanel::load_scales ()
 	score_view.set_scales (s);
 }
 
+/* the chords of the song are the chord symbols of the score */
+void
+MidiEditorPanel::load_chords ()
+{
+	score_view.set_chords (_region ? _region->session ().harmony ().chords () : std::vector<ChordTheory::Event> ());
+}
+
 void
 MidiEditorPanel::add_region (std::shared_ptr<MidiTrack> track, std::shared_ptr<MidiRegion> region)
 {
@@ -508,7 +515,11 @@ MidiEditorPanel::set_region (std::shared_ptr<MidiTrack> track, std::shared_ptr<M
 			}
 		}, gui_context ());
 	}
+	if (_region) {
+		_region->session ().harmony ().ChordsChanged.connect (_key_connections, invalidator (*this), std::bind (&MidiEditorPanel::load_chords, this), gui_context ());
+	}
 	load_scales ();
+	load_chords ();
 	score_view.set_track (track);
 	if (_mode == ScoreEditor) {
 		score_view.set_region (region);
@@ -526,6 +537,7 @@ MidiEditorPanel::replace_region (std::shared_ptr<MidiTrack> track, std::shared_p
 	_pianoroll->replace_region (region, track);
 	_region = region;
 	load_scales ();
+	load_chords ();
 	if (_mode == ScoreEditor) {
 		score_view.set_region (region);
 	}

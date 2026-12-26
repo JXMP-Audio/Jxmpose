@@ -48,9 +48,12 @@ shaded.
 
 Music notation, styled like MuseScore: A4 pages (or one continuous sheet),
 the region name as the title, an input bar above and a status bar below.
-Triplets, two voices, key signature, chord symbols, dynamics (pp–ff),
-hairpins, accents and staccato are worked out from the MIDI.
-Drum regions are shown as drum notation.
+Triplets, two voices, dynamics (pp–ff), hairpins, accents and staccato are
+worked out from the MIDI. Drum regions are shown as drum notation.
+
+**Chord symbols** above the staff are the chords of the song, from the
+[Chords row](chord-track.md), whatever the notes of the region are. A chord
+that sounds already when the region starts is written at its start.
 
 **Key signature:** when the song has scales, the score follows them, also when
 the scale changes inside the region: a double bar line, naturals for what no

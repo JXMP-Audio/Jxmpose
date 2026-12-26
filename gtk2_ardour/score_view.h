@@ -35,6 +35,8 @@
 #include "evoral/Note.h"
 #include "temporal/beats.h"
 
+#include "ardour/chord_theory.h"
+
 #include "key_signature.h"
 
 namespace ARDOUR {
@@ -83,6 +85,8 @@ public:
 	/** the scales that are set for the song or the track, and where they start (absolute ticks): the key
 	 * signatures follow them. None: they are guessed from the notes */
 	void set_scales (KeySignature::Scales const&);
+	/** the chords of the song (absolute ticks), shown as chord symbols */
+	void set_chords (std::vector<ChordTheory::Event> const&);
 	/** the playhead (absolute ticks): a line in the score; the notes at it are coloured during playback.
 	 * @param follow scroll to the system it gets to */
 	void set_playhead (int64_t tick, bool rolling, bool follow);
@@ -363,13 +367,13 @@ private:
 	/** the same for a bar, 0 if the key does not change there */
 	double key_change_room (size_t bar) const;
 
-	/* chord symbols (from the sounding notes, per beat), dynamics (from
+	/* chord symbols (the chords of the song), dynamics (from
 	 * velocities) and accents; ticks from the first bar */
 	struct ChordSym {
 		int64_t tick;
 		int     root;    ///< pitch class
-		int     quality; ///< index into the chord templates
 		int     bass;    ///< pitch class of a different bass note, or -1
+		std::string suffix; ///< what follows the root (m7, maj7 ...)
 	};
 	struct DynMark {
 		int64_t tick;
@@ -379,12 +383,16 @@ private:
 		int64_t start, end;
 		bool    cresc;
 	};
+	std::vector<ChordTheory::Event> _song_chords; ///< absolute ticks
 	std::vector<ChordSym> _chords;
 	std::vector<DynMark>  _dyns;
 	std::vector<Hairpin>  _hairpins;
 	std::set<NotePtr>     _accents;
-	void analyze_harmony_and_dynamics (std::vector<std::pair<std::pair<int64_t, int64_t>, NotePtr>> const& notes, size_t n_bars);
-	void draw_chord_symbol (Cairo::RefPtr<Cairo::Context>, ChordSym const&, double x, double y, int fifths);
+	void analyze_dynamics (std::vector<std::pair<std::pair<int64_t, int64_t>, NotePtr>> const& notes);
+	void place_chords ();
+	void make_room_for_chords (Bar&, size_t b);
+	double tick_offset (Bar const&, int64_t t) const;
+	double draw_chord_symbol (Cairo::RefPtr<Cairo::Context>, ChordSym const&, double x, double y, int fifths);
 
 	/* placed dynamics and hairpins (ticks of the region's source, so they
 	 * stay with the notes when the region moves), kept in the GUI state */

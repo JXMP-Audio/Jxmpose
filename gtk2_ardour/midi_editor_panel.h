@@ -87,6 +87,7 @@ private:
 	ArdourWidgets::ArdourButton drum_button;
 	ArdourWidgets::ArdourButton score_button;
 	void load_scales ();
+	void load_chords ();
 	sigc::connection _playhead_timer;
 	void update_playhead ();
 	ArdourWidgets::ArdourButton all_drums_button;
