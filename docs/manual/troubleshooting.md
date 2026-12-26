@@ -14,7 +14,7 @@
 | **A plugin is missing** (e.g. PatchCore) | *Window › Plugin Manager › Discover New/Updated*; see [Your other plugins](mixing.md#your-other-plugins-vst3-lv2) |
 | **Windows: no sound or the ASIO device is missing** | in *Audio/MIDI Setup* choose the driver **ASIO** and your interface; install the interface's ASIO driver from its maker. Without one, use **Windows WASAPI**. Another program holding the ASIO driver (a second DAW) blocks it |
 | **Windows: SmartScreen says "Windows protected your PC"** | *More info › Run anyway*; JXMPOSE is not signed. If you extracted the zip by hand, *Unblock* it first (zip › *Properties*) |
-| **Edit Notes finds no notes** | it works on one voice at a time (vocal, solo instrument), not on chords or full mixes; check the region is not silent |
+| **Edit Notes shows only grey parts** | it finds the pitch of one voice at a time (vocal, bass, solo instrument); drums and chords are cut at their attacks instead |
 
 ## Known issues
 

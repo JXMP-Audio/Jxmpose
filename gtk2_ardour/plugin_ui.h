@@ -59,6 +59,7 @@
 #include "ardour_window.h"
 #include "automation_controller.h"
 #include "pianokeyboard.h"
+#include "plugin_key_capture.h"
 
 namespace ARDOUR {
 	class PluginInsert;
@@ -213,6 +214,7 @@ protected:
 private:
 	Gtk::Image* _focus_out_image;
 	Gtk::Image* _focus_in_image;
+	bool _plugin_has_keys;
 };
 
 class GenericPluginUI : public PlugUIBase, public Gtk::VBox
@@ -383,6 +385,7 @@ private:
 	Gtk::VBox vbox;
 	bool was_visible;
 	bool _keyboard_focused;
+	PluginKeyCapture _key_capture;
 #ifdef AUDIOUNIT_SUPPORT
 	int pre_deactivate_x;
 	int pre_deactivate_y;

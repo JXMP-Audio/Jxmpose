@@ -117,6 +117,7 @@ PluginUIWindow::PluginUIWindow (std::shared_ptr<PlugInsertBase> pib,
 	: ArdourWindow (string ())
 	, was_visible (false)
 	, _keyboard_focused (false)
+	, _key_capture (*this)
 #ifdef AUDIOUNIT_SUPPORT
 	, pre_deactivate_x (-1)
 	, pre_deactivate_y (-1)
@@ -469,41 +470,52 @@ void
 PluginUIWindow::keyboard_focused (bool yn)
 {
 	_keyboard_focused = yn;
+	_key_capture.set_enabled (!yn);
 }
 
 bool
 PluginUIWindow::on_key_press_event (GdkEventKey* event)
 {
-	if (_keyboard_focused) {
-		if (_pluginui) {
-			_pluginui->grab_focus ();
-			if (_pluginui->non_gtk_gui ()) {
-				_pluginui->forward_key_event (event);
-			} else {
-				return relay_key_press (event, this);
-			}
-		}
-		return true;
+	if (!_pluginui) {
+		return false;
 	}
-	/* for us to be getting key press events, there really
-	   MUST be a _pluginui, but just to be safe, check ...
-	*/
 
-	if (_pluginui) {
+	if (_keyboard_focused) {
 		_pluginui->grab_focus ();
 		if (_pluginui->non_gtk_gui ()) {
-			/* pass main window as the window for the event
-			   to be handled in, not this one, because there are
-			   no widgets in this window that we want to have
-			   key focus.
-			*/
-			return relay_key_press (event, &ARDOUR_UI::instance ()->main_window ());
-		} else {
-			return relay_key_press (event, this);
+			_pluginui->forward_key_event (event);
+			return true;
 		}
+		/* widgets of ours: they get the key before the shortcuts do */
+		const bool was_set = Keyboard::some_magic_widget_has_focus ();
+		Keyboard::magic_widget_grab_focus ();
+		const bool rv = relay_key_press (event, this);
+		if (!was_set) {
+			Keyboard::magic_widget_drop_focus ();
+		}
+		return rv;
 	}
 
-	return false;
+#ifdef __APPLE__
+	_pluginui->grab_focus ();
+#endif
+
+	if (_pluginui->non_gtk_gui ()) {
+		/* pass main window as the window for the event
+		   to be handled in, not this one, because there are
+		   no widgets in this window that we want to have
+		   key focus.
+		*/
+		Gtk::Window& main_window (ARDOUR_UI::instance ()->main_window ());
+		GtkWidget* focus = gtk_window_get_focus (main_window.gobj ());
+		if (focus && GTK_IS_ENTRY (focus)) {
+			/* a shortcut, not text for a field that was left there */
+			gtk_window_set_focus (main_window.gobj (), NULL);
+		}
+		return relay_key_press (event, &main_window);
+	}
+
+	return relay_key_press (event, this);
 }
 
 bool
@@ -555,6 +567,7 @@ PlugUIBase::PlugUIBase (std::shared_ptr<PlugInsertBase> pib)
 	, stats_gui (0)
 	, preset_gui (0)
 	, preset_dialog (0)
+	, _plugin_has_keys (false)
 {
 	_pi = std::dynamic_pointer_cast<ARDOUR::PluginInsert> (_pib); /* may be NULL */
 
@@ -941,22 +954,20 @@ PlugUIBase::bypass_button_release (GdkEventButton*)
 bool
 PlugUIBase::focus_toggled (GdkEventButton*)
 {
-	if (Keyboard::the_keyboard ().some_magic_widget_has_focus ()) {
-		Keyboard::the_keyboard ().magic_widget_drop_focus ();
-		_focus_button.remove ();
-		_focus_button.add (*_focus_out_image);
-		_focus_out_image->show ();
-		set_tooltip (_focus_button, string_compose (_("Click to allow the plugin to receive keyboard events that %1 would normally use as a shortcut"), PROGRAM_NAME));
-		KeyboardFocused (false);
-	} else {
-		Keyboard::the_keyboard ().magic_widget_grab_focus ();
-		_focus_button.remove ();
-		_focus_button.add (*_focus_in_image);
-		_focus_in_image->show ();
+	_plugin_has_keys = !_plugin_has_keys;
+
+	Gtk::Image* img = _plugin_has_keys ? _focus_in_image : _focus_out_image;
+	_focus_button.remove ();
+	_focus_button.add (*img);
+	img->show ();
+
+	if (_plugin_has_keys) {
 		set_tooltip (_focus_button, string_compose (_("Click to allow normal use of %1 keyboard shortcuts"), PROGRAM_NAME));
-		KeyboardFocused (true);
+	} else {
+		set_tooltip (_focus_button, string_compose (_("Click to allow the plugin to receive keyboard events that %1 would normally use as a shortcut"), PROGRAM_NAME));
 	}
 
+	KeyboardFocused (_plugin_has_keys);
 	return true;
 }
 

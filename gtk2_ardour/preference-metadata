@@ -102,8 +102,6 @@
   maximum note height theme appearance size visible range
 [max-inline-controls]
   plugins mixer-strip controls inline
-[max-plugin-chart]
-  plugins top favorite sidebar
 [max-plugin-recent]
   plugins recent favorite sidebar
 [meter-hold]

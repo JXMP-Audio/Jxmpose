@@ -54,7 +54,7 @@
 #include "ardour_window.h"
 #include "editing.h"
 #include "audio_clock.h"
-#include "instrument_selector.h"
+#include "plugin_picker.h"
 
 namespace ARDOUR {
 	class Session;
@@ -314,7 +314,7 @@ public:
 	Gtk::ComboBoxText src_combo;
 	Gtk::ComboBoxText midi_track_name_combo;
 	Gtk::ComboBoxText file_reference_combo;
-	InstrumentSelector instrument_combo;
+	InstrumentButton instrument_combo;
 
 	Gtk::CheckButton smf_tempo_btn;
 	Gtk::CheckButton smf_marker_btn;

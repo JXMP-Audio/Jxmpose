@@ -311,7 +311,7 @@ NoteEditorWindow::analysis_done ()
 		_hi = std::min (127.f, std::ceil (hi) + 6);
 		update_status (_("Drag a note up / down for pitch, sideways to move it, its edge to change the length. S splits, M merges."));
 	} else {
-		_status.set_text (_("No notes found: this works on a single voice (vocal, solo instrument)."));
+		_status.set_text (_("Nothing found: this recording is silent."));
 	}
 	_pps = std::max (40.0, std::min (400.0, 900.0 / std::max (0.5, _an.length / (double) _an.sr)));
 	update_adjustments ();
@@ -615,9 +615,11 @@ vector<NoteEditorWindow::TransHandle>
 NoteEditorWindow::transition_handles () const
 {
 	vector<TransHandle> h;
-	vector<size_t>      order (_notes.size ());
-	for (size_t i = 0; i < order.size (); ++i) {
-		order[i] = i;
+	vector<size_t>      order;
+	for (size_t i = 0; i < _notes.size (); ++i) {
+		if (!_notes[i].noise) {
+			order.push_back (i);
+		}
 	}
 	std::sort (order.begin (), order.end (), [this] (size_t a, size_t b) { return _notes[a].ostart < _notes[b].ostart; });
 	const samplecnt_t glide_gap = _an.sr * 3 / 10; /* as NoteEdit::glides */
@@ -772,17 +774,17 @@ NoteEditorWindow::draw (cairo_t* cr, int w, int h)
 		}
 		cairo_close_path (cr);
 		const bool     sel  = _sel[i];
-		const uint32_t fill = sel ? 0xf0a040 : (n.edited () ? 0x5fb0e8 : 0x4a8fc8);
+		const uint32_t fill = sel ? 0xf0a040 : n.noise ? (n.edited () ? 0x98a8b8 : 0x6c7884) : (n.edited () ? 0x5fb0e8 : 0x4a8fc8);
 		set_rgb (cr, fill, 0.85);
 		cairo_fill_preserve (cr);
-		set_rgb (cr, sel ? 0xffd090 : 0x9fd0f5, 0.9);
+		set_rgb (cr, sel ? 0xffd090 : n.noise ? 0xb4c0cc : 0x9fd0f5, 0.9);
 		cairo_set_line_width (cr, 1);
 		cairo_stroke (cr);
 
 		/* the sung pitch inside the note, moved with the edit */
 		cairo_new_path (cr);
 		bool pen = false;
-		for (samplepos_t f = f0; f <= f1; ++f) {
+		for (samplepos_t f = f0; f <= f1 && !n.noise; ++f) {
 			if (_an.midi[f] <= 0) {
 				pen = false;
 				continue;
@@ -1168,7 +1170,7 @@ NoteEditorWindow::snap_selected ()
 	const bool any = std::find (_sel.begin (), _sel.end (), true) != _sel.end ();
 	bool changed   = false;
 	for (size_t k = 0; k < _notes.size (); ++k) {
-		if (any && !_sel[k]) {
+		if ((any && !_sel[k]) || _notes[k].noise) {
 			continue;
 		}
 		const float s = std::round (_notes[k].target ()) - _notes[k].pitch;
@@ -1385,7 +1387,7 @@ NoteEditorWindow::correct_pitch_dialog ()
 	const bool  any    = any_selected ();
 	bool changed       = false;
 	for (size_t k = 0; k < _notes.size (); ++k) {
-		if (any && !_sel[k]) {
+		if ((any && !_sel[k]) || _notes[k].noise) {
 			continue;
 		}
 		NoteEdit::Note& n = _notes[k];
@@ -1502,8 +1504,10 @@ NoteEditorWindow::split_at (int i, samplepos_t out_pos)
 	b.start  = src;
 	b.ostart = out_pos;
 	/* each part gets its own pitch centre; the edit (shift) stays the same, so nothing sounds different yet */
-	a.pitch = NoteEdit::median_pitch (_an, a.start, a.end, n.pitch);
-	b.pitch = NoteEdit::median_pitch (_an, b.start, b.end, n.pitch);
+	if (!n.noise) {
+		a.pitch = NoteEdit::median_pitch (_an, a.start, a.end, n.pitch);
+		b.pitch = NoteEdit::median_pitch (_an, b.start, b.end, n.pitch);
+	}
 	_notes[i] = a;
 	_notes.insert (_notes.begin () + i + 1, b);
 	_sel.assign (_notes.size (), false);
@@ -1535,7 +1539,8 @@ NoteEditorWindow::merge_selected ()
 	NoteEdit::Note m = _notes[first];
 	m.end   = _notes[last].end;
 	m.oend  = _notes[last].oend;
-	m.pitch = NoteEdit::median_pitch (_an, m.start, m.end, _notes[longest].pitch);
+	m.noise = _notes[longest].noise;
+	m.pitch = m.noise ? _notes[longest].pitch : NoteEdit::median_pitch (_an, m.start, m.end, _notes[longest].pitch);
 	m.shift = _notes[longest].shift;
 	_notes.erase (_notes.begin () + first + 1, _notes.begin () + last + 1);
 	_notes[first] = m;

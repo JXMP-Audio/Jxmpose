@@ -433,7 +433,7 @@ FoldbackStrip::init ()
 
 	_panners.set_width (Wide);
 
-	_insert_box = new ProcessorBox (0, std::bind (&FoldbackStrip::plugin_selector, this), _pr_selection, 0);
+	_insert_box = new ProcessorBox (0, _pr_selection, 0);
 	_insert_box->set_no_show_all ();
 	_insert_box->show ();
 	_insert_box->set_session (_session);
@@ -1040,12 +1040,6 @@ FoldbackStrip::set_button_names ()
 			update_sensitivity ();
 			break;
 	}
-}
-
-PluginSelector*
-FoldbackStrip::plugin_selector ()
-{
-	return _mixer.plugin_selector ();
 }
 
 void

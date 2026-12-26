@@ -18,8 +18,9 @@
 
 /* Tests of the GUI-free logic of JXMPOSE's own editors: the Chord Pads' music theory (chord_theory.cc) and
  * Edit Notes (note_edit.cc: glides, rendering, the analysis cache) and
- * finding the hits of a sound (jxmp_hits.h), and when the chord editor takes the key
- * at the playhead (key_follower.h), and the key signatures of the score (key_signature.h). No test framework is needed: every
+ * finding the hits of a sound (jxmp_hits.h), when the chord editor takes the key at the playhead
+ * (key_follower.h), the key signatures of the score (key_signature.h) and the search of the plugin
+ * lists (search_words.h). No test framework is needed: every
  * failed CHECK is printed and the exit status is the number of failures.
  *
  * Run: gtk2_ardour/jxmp-tests (after ./waf) */
@@ -37,6 +38,7 @@
 #include "key_follower.h"
 #include "key_signature.h"
 #include "note_edit.h"
+#include "search_words.h"
 #include "vocal_align.h"
 
 #include "../libs/plugins/jxmp.lv2/jxmp_hits.h"
@@ -634,9 +636,102 @@ test_key_signatures ()
 	CHECK (of_bars ({ { -1, C }, { bar / 4, D }, { bar / 2, Eb } }, 0, 0, bar, 2, 120) == V ({ 0, -3 }));
 }
 
+/* what Edit Notes finds in a recording: a bass below pYIN's range, drums, a melody */
+static void
+test_analysis ()
+{
+	const int sr = 44100;
+	auto run = [&] (vector<float> const& x) {
+		NoteEdit::Analysis a;
+		a.sr     = sr;
+		a.origin = 1000;
+		a.length = x.size ();
+		CHECK (NoteEdit::analyse_mono (x, a) == 0);
+		for (size_t i = 0; i < a.notes.size (); ++i) {
+			NoteEdit::Note const& n = a.notes[i];
+			CHECK (n.start >= a.origin && n.end <= a.origin + a.length && n.end - n.start >= sr / 40);
+			CHECK (i == 0 || n.start >= a.notes[i - 1].end);
+			CHECK (!n.edited ());
+		}
+		return a;
+	};
+	auto tone = [&] (vector<float>& x, double from, double len, double midi) {
+		const double hz = 440 * pow (2, (midi - 69) / 12);
+		for (size_t i = 0; i < len * sr; ++i) {
+			const double t = i / (double) sr, env = std::min (1.0, std::min (t / 0.01, (len - t) / 0.02));
+			for (int h = 1; h <= 5; ++h) {
+				x[from * sr + i] += 0.3 * env / h * sin (2 * M_PI * hz * h * t);
+			}
+		}
+	};
+	auto at = [&] (NoteEdit::Analysis const& a, double sec) {
+		for (auto const& n : a.notes) {
+			if (n.start - a.origin <= sec * sr && n.end - a.origin > sec * sr) {
+				return n;
+			}
+		}
+		return NoteEdit::Note ();
+	};
+
+	for (int low = 0; low < 2; ++low) {
+		const double  m[4] = { 28, 33, 31, 40 }; /* E1 A1 G1 E2 */
+		vector<float> x (sr * 4, 0.f);
+		for (int i = 0; i < 4; ++i) {
+			tone (x, i + 0.1, 0.8, m[i] + (low ? 0 : 29));
+		}
+		NoteEdit::Analysis a = run (x);
+		for (int i = 0; i < 4; ++i) {
+			const NoteEdit::Note n = at (a, i + 0.5);
+			CHECK (!n.noise && std::fabs (n.pitch - m[i] - (low ? 0 : 29)) < 0.2);
+		}
+		CHECK (at (a, 1.0).end == 0); /* the pause */
+	}
+
+	/* eight hits of noise: one note each, from its attack */
+	vector<float> d (sr * 4, 0.f);
+	uint32_t      seed = 1;
+	for (int k = 0; k < 8; ++k) {
+		for (int i = 0; i < sr * 3 / 10; ++i) {
+			seed = seed * 1664525u + 1013904223u;
+			d[k * sr / 2 + sr / 10 + i] = 0.5 * exp (-i / (0.08 * sr)) * ((seed >> 8) / 8388608.0 - 1);
+		}
+	}
+	NoteEdit::Analysis a = run (d);
+	CHECK (a.notes.size () == 8);
+	for (size_t k = 0; k < a.notes.size () && k < 8; ++k) {
+		CHECK (a.notes[k].noise);
+		CHECK (std::fabs ((a.notes[k].start - a.origin) / (double) sr - (k * 0.5 + 0.1)) < 0.025);
+	}
+	CHECK (run (vector<float> (sr, 0.f)).notes.empty ());
+
+	/* a hit between two sung notes does not change how one slides into the other */
+	vector<NoteEdit::Note> ns = { note (0, 20000, 60, 2), note (26000, 46000, 62, 0) };
+	const vector<NoteEdit::Glide> g = NoteEdit::glides (ns, 48000);
+	NoteEdit::Note hit = note (21000, 25000, 50, 0);
+	hit.noise = true;
+	ns.insert (ns.begin () + 1, hit);
+	const vector<NoteEdit::Glide> h = NoteEdit::glides (ns, 48000);
+	CHECK (g.size () == h.size () && !g.empty () && g.back ().a == h.back ().a && g.back ().b == h.back ().b);
+	ns[0].shift = 0;
+	ns[1].shift = 3;
+	CHECK (NoteEdit::glides (ns, 48000).empty ());
+}
+
+static void
+test_search_words ()
+{
+	CHECK (search_words_match ("ACE EQ Ardour", ""));
+	CHECK (search_words_match ("ACE EQ Ardour", "  "));
+	CHECK (search_words_match ("ACE EQ Ardour", "ardour ace"));
+	CHECK (!search_words_match ("ACE EQ Ardour", "ace comp"));
+	CHECK (search_words_match ("JX-TUN Tuner", "jx-t"));
+	CHECK (search_words_match (u8"\u017Dlu\u0165 K\u016F\u0148", u8"\u017ELU\u0164"));
+}
+
 int
 main ()
 {
+	test_analysis ();
 	test_chord_pitches ();
 	test_key_chords ();
 	test_identify ();
@@ -649,6 +744,7 @@ main ()
 	test_key_follower ();
 	test_key_signatures ();
 	test_quiet_notes ();
+	test_search_words ();
 	printf ("%d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

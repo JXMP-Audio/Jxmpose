@@ -45,7 +45,6 @@ namespace ArdourWidgets {
 	class TearOff;
 }
 
-class PluginSelector;
 
 class MonitorSection : public RouteUI, public Gtk::EventBox
 {
@@ -59,7 +58,6 @@ public:
 
 	std::string state_id() const;
 
-	PluginSelector* plugin_selector();
 
 	void use_others_actions ();
 

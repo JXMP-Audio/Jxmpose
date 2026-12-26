@@ -44,6 +44,9 @@ public:
 	bool start_updating (GdkEventAny*);
 	bool stop_updating (GdkEventAny*);
 
+	/** tell the plugin how much larger than at 100% it should draw itself */
+	void set_content_scale ();
+
 protected:
 	virtual void resize_callback (int, int) = 0;
 

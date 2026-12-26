@@ -71,6 +71,9 @@ VST3X11PluginUI::view_realized ()
 		assert (0);
 	}
 	_view_realized = true;
+
+	/* the SDK asks for it right after attached (); the view may resize itself here */
+	set_content_scale ();
 #if 0
 	_gui_widget.set_sensitive (true);
 	_gui_widget.set_can_focus (true);

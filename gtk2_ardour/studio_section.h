@@ -37,6 +37,13 @@ public:
 	void add_item (Gtk::Widget& w, bool expand = false);
 	void toggle ();
 	bool is_open () const;
+
+	/** the title was clicked with the right button */
+	sigc::signal<void> RightClicked;
+
+	/** what the user can do with the title */
+	void set_header_tip (std::string const&);
+
 	/* re-apply open/closed state, call once the section is packed */
 	void refresh () { apply (_key); }
 

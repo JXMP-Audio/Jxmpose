@@ -61,7 +61,8 @@ UI_CONFIG_VARIABLE (bool, highlight_auditioned_clips, "highlight-auditioned-clip
 UI_CONFIG_VARIABLE (bool, default_narrow_ms, "default-narrow_ms", false)
 UI_CONFIG_VARIABLE (bool, name_new_markers, "name-new-markers", false)
 UI_CONFIG_VARIABLE (bool, rubberbanding_snaps_to_grid, "rubberbanding-snaps-to-grid", false)
-UI_CONFIG_VARIABLE (int32_t, font_scale, "font-scale", 102400)
+UI_CONFIG_VARIABLE (int32_t, font_scale, "font-scale", 102400) /* follows the screen and ui-size, see apply_ui_scale () */
+UI_CONFIG_VARIABLE (int32_t, ui_size, "ui-size", 100) /* percent */
 UI_CONFIG_VARIABLE (bool, show_waveforms, "show-waveforms", true)
 UI_CONFIG_VARIABLE (bool, show_waveforms_while_recording, "show-waveforms-while-recording", true)
 UI_CONFIG_VARIABLE (ARDOUR::WaveformScale, waveform_scale, "waveform-scale", Logarithmic)
@@ -131,7 +132,6 @@ UI_CONFIG_VARIABLE (bool, open_gui_after_adding_plugin, "open-gui-after-adding-p
 UI_CONFIG_VARIABLE (bool, open_gui_after_creating_instrument_track, "open-gui-after-creating-instrument-track", true)
 UI_CONFIG_VARIABLE (ARDOUR::PluginGUIBehavior, plugin_gui_behavior, "plugin-gui-behavior", PluginGUIHide)
 UI_CONFIG_VARIABLE (bool, show_inline_display_by_default, "show-inline-display-by-default", true)
-UI_CONFIG_VARIABLE (int32_t, max_plugin_chart, "max-plugin-chart", 10)
 UI_CONFIG_VARIABLE (int32_t, max_plugin_recent, "max-plugin-recent", 10)
 UI_CONFIG_VARIABLE (uint32_t, max_active_rta, "max-active-rta", 8)
 UI_CONFIG_VARIABLE (bool, prefer_inline_over_gui, "prefer-inline-over-gui", true)

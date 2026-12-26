@@ -53,7 +53,7 @@ ChordEditorPanel::ChordEditorPanel ()
 	, _scrollbar (_lane.adjustment ())
 	, _tick (0)
 	, _seen_selection (-1)
-	, _instrument (InstrumentSelector::ForTrackDefault)
+	, _instrument (false)
 	, _add_track (_("Add MIDI Track"))
 {
 	_no_player.set_spacing (8);

@@ -75,8 +75,6 @@ private:
 	void setup_first_time_config_page ();
 
 	/* Welcome */
-	Gtk::ComboBoxText ui_font_scale;
-	void rescale_ui ();
 
 	/* first page */
 	Gtk::FileChooserButton* default_dir_chooser;

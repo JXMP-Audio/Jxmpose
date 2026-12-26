@@ -129,7 +129,7 @@ class EditorRoutes;
 class EditorRouteGroups;
 class EditorSnapshots;
 class MasterMeterPanel;
-class PluginBrowser;
+class PluginPanel;
 class EditorSummary;
 class EditorVSummary;
 class GUIObjectState;
@@ -141,7 +141,6 @@ class MidiInspector;
 class MixerStrip;
 class MouseCursors;
 class NoteBase;
-class PluginSelector;
 class ProgressReporter;
 class QuantizeDialog;
 class RegionPeakCursor;
@@ -1902,7 +1901,7 @@ private:
 	EditorSources*     _sources;
 	EditorSnapshots*   _snapshots;
 	MasterMeterPanel*  _master_meter_panel;
-	PluginBrowser*     _plugin_browser;
+	PluginPanel*       _plugin_panel;
 
 	/* studio look: left zone with Inspector | Visibility tabs */
 	Gtk::VBox*         _left_zone;

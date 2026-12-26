@@ -102,7 +102,6 @@
 #include "patch_change_widget.h"
 #include "piano_roll_header.h"
 #include "playlist_selector.h"
-#include "plugin_selector.h"
 #include "plugin_ui.h"
 #include "point_selection.h"
 #include "region_view.h"

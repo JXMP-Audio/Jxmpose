@@ -122,7 +122,6 @@ public:
 
 	std::string name () const;
 
-	PluginSelector* plugin_selector ();
 
 	void fast_update ();
 	void set_route (std::shared_ptr<ARDOUR::Route>);

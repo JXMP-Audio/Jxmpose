@@ -104,7 +104,7 @@
 #include "lua_script_manager.h"
 #include "luawindow.h"
 #include "plugin_dspload_window.h"
-#include "plugin_manager_ui.h"
+#include "plugins_window.h"
 #include "rc_option_editor.h"
 #include "route_dialogs.h"
 #include "route_params_ui.h"
@@ -122,6 +122,7 @@ class BigClockWindow;
 class BigTransportWindow;
 class BundleManager;
 class EngineControl;
+class PluginsWindow;
 class ExportVideoDialog;
 class KeyEditor;
 class LocationUIWindow;
@@ -135,7 +136,6 @@ class GlobalPortMatrixWindow;
 class IdleOMeter;
 class IOPluginWindow;
 class PluginDSPLoadWindow;
-class PluginManagerUI;
 class RTAWindow;
 class DspStatisticsWindow;
 class TransportMastersWindow;
@@ -688,7 +688,7 @@ private:
 	WM::Proxy<LuaScriptManager> lua_script_window;
 	WM::Proxy<IdleOMeter> idleometer;
 	WM::Proxy<IOPluginWindow> io_plugin_window;
-	WM::Proxy<PluginManagerUI> plugin_manager_ui;
+	WM::Proxy<PluginsWindow> plugins_window;
 	WM::Proxy<PluginDSPLoadWindow> plugin_dsp_load_window;
 	WM::Proxy<DspStatisticsWindow> dsp_statistics_window;
 	WM::Proxy<TransportMastersWindow> transport_masters_window;

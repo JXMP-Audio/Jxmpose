@@ -29,7 +29,7 @@
 #include "ardour_window.h"
 #include "chord_lane.h"
 #include "chord_pads.h"
-#include "instrument_selector.h"
+#include "plugin_picker.h"
 #include "key_follower.h"
 
 namespace ARDOUR {
@@ -74,7 +74,7 @@ private:
 	/* no track plays the chords: offer one */
 	Gtk::HBox                 _no_player;
 	Gtk::Label                _no_player_label;
-	InstrumentSelector        _instrument;
+	InstrumentButton          _instrument;
 	ArdourWidgets::ArdourButton _add_track;
 	void add_track ();
 

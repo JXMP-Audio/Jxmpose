@@ -55,7 +55,7 @@
 #include "ardour_ui.h"
 #include "audio_clock.h"
 #include "gui_thread.h"
-#include "instrument_selector.h"
+#include "plugin_picker.h"
 #include "public_editor.h"
 #include "recorder_group_tabs.h"
 #include "recorder_ui.h"
@@ -1238,7 +1238,7 @@ RecorderUI::new_track_for_port (DataType dt, string const& port_name)
 	ArdourDialog d (_("Create track for input"), true, false);
 
 	Entry track_name_entry;
-	InstrumentSelector instrument_combo(InstrumentSelector::ForTrackDefault);
+	InstrumentButton instrument_combo (false);
 	ComboBoxText strict_io_combo;
 
 	string pn = AudioEngine::instance()->get_pretty_name_by_name (port_name);

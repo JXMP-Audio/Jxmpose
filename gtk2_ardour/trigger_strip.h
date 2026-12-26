@@ -41,7 +41,6 @@
 #include "route_ui.h"
 #include "triggerbox_ui.h"
 
-class PluginSelector;
 class TriggerMaster;
 
 class TriggerStrip : public AxisView, public RouteUI, public Gtk::EventBox
@@ -108,7 +107,6 @@ private:
 	void reset_group_peak_display (std::shared_ptr<ARDOUR::RouteGroup>);
 
 	/* Plugin related */
-	PluginSelector* plugin_selector ();
 	void            hide_processor_editor (std::weak_ptr<ARDOUR::Processor>);
 
 	/* Panner */

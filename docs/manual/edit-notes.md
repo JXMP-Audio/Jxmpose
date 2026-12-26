@@ -11,8 +11,10 @@ With several takes below each other (`Shift+T`), double-click a take to open
 all of it; the parts you picked from it get the changes, too. Double-click a
 picked part to open only that part.
 
-Every sung note is a blob on a keyboard grid with the sung pitch line inside
-it.
+Every sung or played note is a blue blob on a keyboard grid with its pitch
+line inside it. Sound without one clear pitch (drums, chords, consonants) is
+grey and cut at its attacks: move, stretch or shift these parts like notes.
+*Snap to Semitone* and *Correct Pitch* leave them alone.
 
 | Do this | How |
 |---|---|

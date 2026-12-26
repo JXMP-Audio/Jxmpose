@@ -128,6 +128,7 @@ private:
 		void delete_selected ();
 
 		/* PluginInterestedObject */
+		void choose_plugin ();
 		bool use_plugins (SelectedPlugins const&);
 
 		/* DNDVbox signal handlers */

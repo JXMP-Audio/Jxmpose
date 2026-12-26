@@ -152,7 +152,6 @@
 #include "gui_object.h"
 #include "gui_thread.h"
 #include "idleometer.h"
-#include "instrument_selector.h"
 #include "io_plugin_window.h"
 #include "keyboard.h"
 #include "keyeditor.h"
@@ -169,7 +168,8 @@
 #include "nsm.h"
 #include "opts.h"
 #include "plugin_dspload_window.h"
-#include "plugin_manager_ui.h"
+#include "plugin_catalog.h"
+#include "plugins_window.h"
 #include "processor_box.h"
 #include "public_editor.h"
 #include "rc_option_editor.h"
@@ -194,7 +194,6 @@
 #include "utils.h"
 #include "virtual_keyboard_window.h"
 #include "add_video_dialog.h"
-#include "plugin_selector.h"
 
 #include "pbd/i18n.h"
 
@@ -217,8 +216,7 @@ ask_about_configuration_copy (string const & old_dir, string const & new_dir, in
 {
 #ifndef __APPLE__
 	/* guess screen scaling */
-	UIConfiguration::instance ().set_font_scale (1024 * guess_default_ui_scale ());
-	UIConfiguration::instance ().reset_dpi ();
+	apply_ui_scale ();
 #endif
 
 	ArdourMessageDialog msg (string_compose (
@@ -319,7 +317,7 @@ ARDOUR_UI::ARDOUR_UI (int *argcp, char **argvp[], const char* localedir)
 	, lua_script_window (X_("script-manager"), _("Script Manager"))
 	, idleometer (X_("idle-o-meter"), _("Idle'o'Meter"))
 	, io_plugin_window (X_("io-plugins"), _("I/O Plugins"))
-	, plugin_manager_ui (X_("plugin-manager"), _("Plugin Manager"))
+	, plugins_window (X_("plugin-manager"), _("Manage Plugins"))
 	, plugin_dsp_load_window (X_("plugin-dsp-load"), _("Plugin DSP Load"))
 	, dsp_statistics_window (X_("dsp-statistics"), _("Performance Meters"))
 	, transport_masters_window (X_("transport-masters"), _("Transport Masters"))
@@ -472,7 +470,7 @@ ARDOUR_UI::ARDOUR_UI (int *argcp, char **argvp[], const char* localedir)
 
 	SessionEvent::create_per_thread_pool ("GUI", 4096);
 
-	UIConfiguration::instance().reset_dpi ();
+	apply_ui_scale ();
 
 	TimeAxisViewItem::set_constant_heights ();
 
@@ -501,7 +499,7 @@ ARDOUR_UI::ARDOUR_UI (int *argcp, char **argvp[], const char* localedir)
 		lua_script_window.set_state (*ui_xml, 0);
 		idleometer.set_state (*ui_xml, 0);
 		io_plugin_window.set_state (*ui_xml, 0);
-		plugin_manager_ui.set_state (*ui_xml, 0);
+		plugins_window.set_state (*ui_xml, 0);
 		plugin_dsp_load_window.set_state (*ui_xml, 0);
 		dsp_statistics_window.set_state (*ui_xml, 0);
 		transport_masters_window.set_state (*ui_xml, 0);
@@ -534,7 +532,7 @@ ARDOUR_UI::ARDOUR_UI (int *argcp, char **argvp[], const char* localedir)
 	WM::Manager::instance().register_window (&rtawindow);
 	WM::Manager::instance().register_window (&idleometer);
 	WM::Manager::instance().register_window (&io_plugin_window);
-	WM::Manager::instance().register_window (&plugin_manager_ui);
+	WM::Manager::instance().register_window (&plugins_window);
 	WM::Manager::instance().register_window (&plugin_dsp_load_window);
 	WM::Manager::instance().register_window (&dsp_statistics_window);
 	WM::Manager::instance().register_window (&transport_masters_window);
@@ -850,7 +848,8 @@ ARDOUR_UI::~ARDOUR_UI ()
 		recorder->cleanup ();
 	}
 
-	InstrumentSelector::DropPluginInfoPtr ();
+	/* drop references to any PluginInfoPtr */
+	PluginCatalog::Release (); /* EMIT SIGNAL */
 
 	if (getenv ("ARDOUR_RUNNING_UNDER_VALGRIND")) {
 		// don't bother at 'real' exit. the OS cleans up for us.
@@ -871,9 +870,6 @@ ARDOUR_UI::~ARDOUR_UI ()
 		delete main_window_visibility;
 		FastMeter::flush_pattern_cache ();
 		ArdourFader::flush_pattern_cache ();
-	} else if (mixer) {
-		/* drop references to any PluginInfoPtr */
-		delete mixer->plugin_selector ();
 	}
 
 

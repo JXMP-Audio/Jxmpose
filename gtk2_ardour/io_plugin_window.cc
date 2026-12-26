@@ -39,7 +39,7 @@
 #include "io_plugin_window.h"
 #include "io_selector.h"
 #include "mixer_ui.h"
-#include "plugin_selector.h"
+#include "plugin_picker.h"
 #include "plugin_ui.h"
 #include "plugin_window_proxy.h"
 #include "ui_config.h"
@@ -151,7 +151,6 @@ IOPluginWindow::PluginBox::PluginBox (bool is_pre)
 
 	std::vector<Gtk::TargetEntry> target_table;
 	target_table.push_back (Gtk::TargetEntry ("x-ardour/plugin.favorite", Gtk::TARGET_SAME_APP)); // from sidebar
-	target_table.push_back (Gtk::TargetEntry ("x-ardour/plugin.info", Gtk::TARGET_SAME_APP));     // from plugin-manager
 	//target_table.push_back (Gtk::TargetEntry ("x-ardour/plugin.preset", Gtk::TARGET_SAME_APP)); // from processor-box
 	_base.drag_dest_set (target_table, DEST_DEFAULT_ALL, Gdk::ACTION_COPY);
 	_base.signal_drag_data_received ().connect (sigc::mem_fun (*this, &PluginBox::drag_data_received));
@@ -208,15 +207,10 @@ IOPluginWindow::PluginBox::button_press_event (GdkEventButton* ev)
 		return true;
 	}
 
-	if (Keyboard::is_context_menu_event (ev)) {
-		PluginSelector* ps = Mixer_UI::instance ()->plugin_selector ();
-		ps->set_interested_object (*this);
-		ps->plugin_menu ()->popup (ev->button, ev->time);
-		return true;
-	} else if (ev->button == 1 && ev->type == GDK_2BUTTON_PRESS) {
-		PluginSelector* ps = Mixer_UI::instance ()->plugin_selector ();
-		ps->set_interested_object (*this);
-		ps->show_manager ();
+	if (Keyboard::is_context_menu_event (ev) || (ev->button == 1 && ev->type == GDK_2BUTTON_PRESS)) {
+		PluginPicker::add_plugin (*_session, *this, PluginCatalog::Effects,
+		                          _is_pre ? _("Adds before the tracks") : _("Adds after the tracks"),
+		                          sigc::mem_fun (*this, &PluginBox::use_plugins));
 		return true;
 	}
 
@@ -228,20 +222,6 @@ IOPluginWindow::PluginBox::drag_data_received (Glib::RefPtr<Gdk::DragContext> co
 {
 	if (!_session) {
 		context->drag_finish (false, false, time);
-	} else if (data.get_target () == "x-ardour/plugin.info") {
-		auto tv = reinterpret_cast<const Gtkmm2ext::DnDTreeView<ARDOUR::PluginInfoPtr>*> (data.get_data ());
-
-		PluginInfoList nfos;
-		TreeView*      source;
-		tv->get_object_drag_data (nfos, &source);
-
-		for (auto const& i : nfos) {
-			PluginPtr p = i->load (*_session);
-			if (p) {
-				_session->load_io_plugin (std::shared_ptr<IOPlug> (new IOPlug (*_session, p, _is_pre)));
-			}
-		}
-
 	} else if (data.get_target () == "x-ardour/plugin.favorite") {
 		auto tv = reinterpret_cast<const Gtkmm2ext::DnDTreeView<ARDOUR::PluginPresetPtr>*> (data.get_data ());
 

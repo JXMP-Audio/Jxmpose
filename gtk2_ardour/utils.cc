@@ -661,42 +661,36 @@ ARDOUR_UI_UTILS::key_is_legal_for_numeric_entry (guint keyval)
 	return false;
 }
 
-int
-ARDOUR_UI_UTILS::guess_default_ui_scale ()
+/** Scale (in percent) at which the GUI takes the same part of the screen as at 100% on
+ * Full HD, times the size chosen in the preferences.
+ */
+static int
+ui_scale_for_screen ()
 {
+	const int size = UIConfiguration::instance ().get_ui_size ();
 #ifdef __APPLE__
-	return 100;
+	return size;
 #else
-	gint width = 0;
-	gint height = 0;
 	GdkScreen* screen = gdk_display_get_screen (gdk_display_get_default (), 0);
-	gint n_monitors = gdk_screen_get_n_monitors (screen);
-
 	if (!screen) {
-		return 100;
+		return size;
 	}
 
-	for (gint i = 0; i < n_monitors; ++i) {
-		GdkRectangle rect;
-		gdk_screen_get_monitor_geometry (screen, i, &rect);
-		width = std::max (width, rect.width);
-		height = std::max (height, rect.height);
-	}
+	GdkRectangle rect;
+	gdk_screen_get_monitor_geometry (screen, gdk_screen_get_primary_monitor (screen), &rect);
 
-	float wx = width  / 1920.f;
-	float hx = height / 1080.f;
-	float sx = std::min (wx, hx);
+	const float s = std::min (rect.width / 1920.f, rect.height / 1080.f);
 
-	if (sx < 1.25) {
-		return 100;
-	} else if (sx < 1.6) {
-		return 150;
-	} else if (sx < 2.1) {
-		return 200;
-	} else {
-		return 250;
-	}
+	/* text is not readable any more below 75% */
+	return rintf (std::max (75.f, std::min (400.f, s * size)));
 #endif
+}
+
+void
+ARDOUR_UI_UTILS::apply_ui_scale ()
+{
+	UIConfiguration::instance ().set_font_scale (1024 * ui_scale_for_screen ());
+	UIConfiguration::instance ().reset_dpi ();
 }
 
 void

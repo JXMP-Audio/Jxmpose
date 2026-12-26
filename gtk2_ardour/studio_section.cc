@@ -18,6 +18,9 @@
 
 #include <sstream>
 
+#include "gtkmm2ext/keyboard.h"
+#include "widgets/tooltips.h"
+
 #include "studio_section.h"
 #include "ui_config.h"
 
@@ -33,6 +36,13 @@ StudioSection::StudioSection (std::string const& title, std::string const& key, 
 	_header.set_alignment (0.0, 0.5);
 	_header.set_corner_radius (3);
 	_header.signal_clicked.connect (sigc::mem_fun (*this, &StudioSection::toggle));
+	_header.signal_button_press_event ().connect ([this] (GdkEventButton* ev) {
+		if (RightClicked.empty () || !Gtkmm2ext::Keyboard::is_context_menu_event (ev)) {
+			return false;
+		}
+		RightClicked (); /* EMIT SIGNAL */
+		return true;
+	}, false);
 	_content.set_spacing (2);
 	set_spacing (2);
 	pack_start (_header, false, false);
@@ -47,6 +57,12 @@ void
 StudioSection::add_item (Gtk::Widget& w, bool expand)
 {
 	_content.pack_start (w, expand, expand);
+}
+
+void
+StudioSection::set_header_tip (std::string const& tip)
+{
+	ArdourWidgets::set_tooltip (_header, tip);
 }
 
 void

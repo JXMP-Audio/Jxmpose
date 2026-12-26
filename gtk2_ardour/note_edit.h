@@ -62,8 +62,9 @@ struct Note {
 	float gain;                 ///< dB
 	float formant;              ///< formant shift, semitones (0 = formants stay where they were sung)
 	float trans;                ///< transition from the previous note: its length in seconds, 0 = as it was sung
+	bool  noise;                ///< no clear pitch (a drum hit, a chord): `pitch` only says where it is drawn
 
-	Note () : start (0), end (0), ostart (0), oend (0), pitch (0), shift (0), drift (0), gain (0), formant (0), trans (0) {}
+	Note () : start (0), end (0), ostart (0), oend (0), pitch (0), shift (0), drift (0), gain (0), formant (0), trans (0), noise (false) {}
 	float target () const { return pitch + shift; }
 	bool pitch_edited () const { return shift > 0.001f || shift < -0.001f || drift > 0.001f || formant > 0.001f || formant < -0.001f; }
 	bool time_edited () const { return ostart != start || oend != end; }
@@ -124,6 +125,10 @@ bool read_master (SourceRange const&, std::vector<std::vector<float> >& out);
  *  there the next time (sources do not change once written). */
 int analyse (SourceRange const&, Analysis&, PBD::Progress* progress = 0);
 
+/** The analysis itself: `a` comes with sr, hop, origin and length set. Where the recording can be heard but has
+ *  no clear pitch (drums, chords), it is cut at its attacks into notes marked as `noise`. */
+int analyse_mono (std::vector<float> const& mono, Analysis& a, PBD::Progress* progress = 0);
+
 /** Session > Clean-up: removes the cached analyses no audio region uses any more (its source is gone, or no
  *  region plays that range of it now); the removed files are added to the report */
 void cleanup_analysis_cache (ARDOUR::Session&, ARDOUR::CleanupReport&);
@@ -151,7 +156,8 @@ XMLNode* notes_to_xml (std::vector<Note> const&);
  *    first note's target pitch to the second one's, centred between them,
  *  - before / after a note without such a neighbour (a scoop into it, its tail) the note's shift is kept for
  *    150 ms and fades back to the untouched audio over the outer half (`open` = -1 at a, +1 at b, 0 joined).
- *  Only where a neighbouring note has a new pitch, formant or transition. */
+ *  Only where a neighbouring note has a new pitch, formant or transition. Notes without a pitch (Note::noise)
+ *  are left out: they are cut at attacks, which must not slide. */
 struct Glide {
 	ARDOUR::samplepos_t a, b;
 	float               s0, s1;

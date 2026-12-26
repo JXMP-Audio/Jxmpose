@@ -49,7 +49,7 @@
 #include "ardour/route_group.h"
 
 #include "ardour_dialog.h"
-#include "instrument_selector.h"
+#include "plugin_picker.h"
 #include "route_dialogs.h"
 
 class Editor;
@@ -116,7 +116,7 @@ private:
 	Gtk::Label         instrument_label;
 	Gtk::ComboBoxText  mode_combo;
 	Gtk::ComboBoxText  route_group_combo;
-	InstrumentSelector instrument_combo;
+	InstrumentButton instrument_combo;
 	Gtk::ComboBoxText  insert_at_combo;
 	Gtk::ComboBoxText  strict_io_combo;
 	Gtk::Label         input_label;

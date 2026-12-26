@@ -1108,44 +1108,13 @@ private:
 
 };
 
-class FontScalingOptions : public HSliderOption
+static bool
+set_ui_size (int32_t percent)
 {
-	public:
-		FontScalingOptions ()
-			: HSliderOption ("font-scale", _("GUI and Font scaling"),
-					sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::get_font_scale),
-					sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::set_font_scale),
-					50, 250, 1, 5,
-					1024, false)
-	{
-		const std::string dflt = _("100%");
-		const std::string dbl = _("200%");
-		const std::string empty = X_(""); // despite gtk-doc saying so, NULL does not work as reference
-
-		_hscale.set_name("FontScaleSlider");
-		_hscale.set_draw_value(false);
-		_hscale.add_mark(50,  Gtk::POS_TOP, empty);
-		_hscale.add_mark(60,  Gtk::POS_TOP, empty);
-		_hscale.add_mark(70,  Gtk::POS_TOP, empty);
-		_hscale.add_mark(80,  Gtk::POS_TOP, empty);
-		_hscale.add_mark(90,  Gtk::POS_TOP, empty);
-		_hscale.add_mark(100, Gtk::POS_TOP, dflt);
-		_hscale.add_mark(125, Gtk::POS_TOP, empty);
-		_hscale.add_mark(150, Gtk::POS_TOP, empty);
-		_hscale.add_mark(175, Gtk::POS_TOP, empty);
-		_hscale.add_mark(200, Gtk::POS_TOP, dbl);
-		_hscale.add_mark(250, Gtk::POS_TOP, empty);
-
-		set_note (_("Adjusting the scale requires an application restart for fully accurate re-layout."));
-	}
-
-	void changed ()
-	{
-		HSliderOption::changed ();
-		/* XXX: should be triggered from the parameter changed signal */
-		UIConfiguration::instance().reset_dpi ();
-	}
-};
+	bool rv = UIConfiguration::instance ().set_ui_size (percent);
+	ARDOUR_UI_UTILS::apply_ui_scale ();
+	return rv;
+}
 
 class PluginScanTimeOutSliderOption : public HSliderOption
 {
@@ -3189,8 +3158,16 @@ RCOptionEditor::RCOptionEditor ()
 	add_option (_("Appearance/Size and Scale"), new OptionEditorHeading (_("User Interface Size and Scale")));
 
 #ifndef __APPLE__
-	/* font scaling does nothing with GDK/Quartz */
-	add_option (_("Appearance/Size and Scale"), new FontScalingOptions ());
+	/* scaling does nothing with GDK/Quartz */
+	ComboOption<int32_t>* uis = new ComboOption<int32_t> (
+			"ui-size", _("Size of the user interface"),
+			sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::get_ui_size),
+			sigc::ptr_fun (&set_ui_size));
+	uis->add (85, _("Smaller"));
+	uis->add (100, _("Normal"));
+	uis->add (120, _("Larger"));
+	uis->set_note (string_compose (_("The size follows the resolution of the screen by itself. Restart %1 after a change to lay everything out again."), PROGRAM_NAME));
+	add_option (_("Appearance/Size and Scale"), uis);
 #endif
 
 	HSliderOption* ds = new HSliderOption ("drag-sensitivity", _("Drag Deadzone"),
@@ -4646,15 +4623,6 @@ These settings will only take effect after %1 is restarted.\n\
 
 	add_option (_("Plugins"),
 	     new SpinOption<int32_t> (
-		     "max-plugin-chart",
-		     _("Plugin chart (use-count) length"),
-				 sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::get_max_plugin_chart),
-				 sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::set_max_plugin_chart),
-		     10, 25, 1, 5
-		     ));
-
-	add_option (_("Plugins"),
-	     new SpinOption<int32_t> (
 		     "max-plugin-recent",
 		     _("Plugin recent list length"),
 				 sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::get_max_plugin_recent),
@@ -5591,7 +5559,7 @@ void RCOptionEditor::clear_au_blacklist () {
 void
 RCOptionEditor::edit_vst_path (std::string const& title, std::string const& dflt, sigc::slot<string> get, sigc::slot<bool, string> set)
 {
-	/* see also PluginManagerUI::edit_vst_path */
+	/* see also PluginsWindow::edit_folders */
 	PathsDialog pd (*current_toplevel(), title, get (), dflt);
 	if (pd.run () != Gtk::RESPONSE_ACCEPT) {
 		return;
