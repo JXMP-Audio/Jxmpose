@@ -72,7 +72,7 @@ namespace PluginCatalog
 	bool is_favorite (ARDOUR::PluginInfoPtr const&);
 	void set_favorite (ARDOUR::PluginInfoPtr const&, bool);
 
-	/** Add to every selected track or bus: instruments first in the chain,
+	/** Add to every selected track or bus: instruments first in the chain (after a Chord Player),
 	 * effects before the fader.
 	 * @return number of tracks that got the plugin
 	 */

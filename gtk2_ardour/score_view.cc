@@ -44,8 +44,10 @@
 #include "gtkmm2ext/keyboard.h"
 
 #include "ardour_ui.h"
+#include "chord_pads.h"
 #include "gui_object.h"
 #include "gui_thread.h"
+#include "key_signature.h"
 #include "note_player.h"
 #include "score_view.h"
 #include "ui_config.h"
@@ -53,6 +55,7 @@
 #include "pbd/i18n.h"
 
 using namespace ARDOUR;
+using namespace KeySignature;
 using namespace Temporal;
 
 namespace {
@@ -114,6 +117,9 @@ set_voice_color (Cairo::RefPtr<Cairo::Context> const& cr, int voice, double alph
 	cr->set_source_rgba (voice_rgb[voice][0], voice_rgb[voice][1], voice_rgb[voice][2], alpha);
 }
 
+/* the playhead and the notes at it: apart from the selection and the input cursor (blue) */
+const double play_rgb[3] = { 0xD9 / 255., 0x3A / 255., 0x1E / 255. };
+
 const int64_t whole   = 7680;
 const int64_t half    = 3840;
 const int64_t quarter = 1920;
@@ -134,35 +140,6 @@ utf8 (uint32_t c)
 		s += (char) (0x80 | (c & 0x3F));
 	}
 	return s;
-}
-
-const int natural_pc[7] = { 0, 2, 4, 5, 7, 9, 11 };
-
-/** alteration of a letter (0 = C .. 6 = B) in a key signature */
-int
-key_alter (int letter, int fifths)
-{
-	static const int sharps[7] = { 3, 0, 4, 1, 5, 2, 6 }; /* F C G D A E B */
-	static const int flats[7]  = { 6, 2, 5, 1, 4, 0, 3 }; /* B E A D G C F */
-	int const n = std::min (7, std::abs (fifths));
-	for (int i = 0; i < n; ++i) {
-		if ((fifths > 0 ? sharps[i] : flats[i]) == letter) {
-			return fifths > 0 ? 1 : -1;
-		}
-	}
-	return 0;
-}
-
-/** pitch class of a major key's scale degree set */
-bool
-in_major (int pc, int fifths)
-{
-	for (int l = 0; l < 7; ++l) {
-		if (((natural_pc[l] + key_alter (l, fifths)) % 12 + 12) % 12 == pc) {
-			return true;
-		}
-	}
-	return false;
 }
 
 /** spelling in a key: diatonic step (octave * 7 + letter) and alteration.
@@ -197,46 +174,6 @@ spell (uint8_t pitch, int& diatonic, int& alter, int fifths = 0)
 	int const octave = ((int) pitch - a) / 12 - 1;
 	diatonic = octave * 7 + l;
 	alter    = a;
-}
-
-/** chord templates: intervals above the root and the symbol suffix
- * ('b' and '#' are drawn as accidentals) */
-struct ChordTemplate {
-	std::vector<int> iv;
-	char const*      name;
-};
-
-std::vector<ChordTemplate> const&
-chord_templates ()
-{
-	static const std::vector<ChordTemplate> t = {
-		{ { 0, 4, 7 }, "" },
-		{ { 0, 3, 7 }, "m" },
-		{ { 0, 3, 6 }, "dim" },
-		{ { 0, 4, 8 }, "+" },
-		{ { 0, 5, 7 }, "sus4" },
-		{ { 0, 2, 7 }, "sus2" },
-		{ { 0, 4, 7, 9 }, "6" },
-		{ { 0, 3, 7, 9 }, "m6" },
-		{ { 0, 4, 7, 10 }, "7" },
-		{ { 0, 4, 7, 11 }, "maj7" },
-		{ { 0, 3, 7, 10 }, "m7" },
-		{ { 0, 3, 7, 11 }, "m(maj7)" },
-		{ { 0, 3, 6, 10 }, "m7b5" },
-		{ { 0, 3, 6, 9 }, "dim7" },
-		{ { 0, 5, 7, 10 }, "7sus4" },
-		{ { 0, 2, 4, 7 }, "add9" },
-		{ { 0, 2, 3, 7 }, "m(add9)" },
-		{ { 0, 2, 4, 7, 9 }, "6/9" },
-		{ { 0, 2, 4, 7, 10 }, "9" },
-		{ { 0, 2, 4, 7, 11 }, "maj9" },
-		{ { 0, 2, 3, 7, 10 }, "m9" },
-		{ { 0, 1, 4, 7, 10 }, "7b9" },
-		{ { 0, 3, 4, 7, 10 }, "7#9" },
-		{ { 0, 2, 3, 5, 7, 10 }, "m11" },
-		{ { 0, 2, 4, 7, 9, 10 }, "13" },
-	};
-	return t;
 }
 
 /** chord root names: letter (0 = C .. 6 = B) and alteration for a pitch class in a key */
@@ -489,9 +426,12 @@ ScoreView::ScoreView ()
 	, _lasso_y0 (0)
 	, _lasso_x1 (0)
 	, _lasso_y1 (0)
+	, _picture_valid (false)
+	, _playhead (NO_PLAYHEAD)
+	, _playing (false)
+	, _followed_system (-1)
 	, _fifths (0)
 	, _drum_content (false)
-	, _key_hint (0)
 	, _user_marks (false)
 	, _mark_sel (false)
 	, _mark_sel_pin (false)
@@ -535,12 +475,116 @@ ScoreView::set_region (std::shared_ptr<MidiRegion> r)
 }
 
 void
-ScoreView::set_key_hint (uint16_t pcs)
+ScoreView::set_scales (KeySignature::Scales const& s)
 {
-	if (_key_hint != pcs) {
-		_key_hint = pcs;
+	if (_scales != s) {
+		_scales = s;
 		rebuild ();
 	}
+}
+
+void
+ScoreView::set_chords (std::vector<ChordTheory::Event> const& c)
+{
+	_song_chords = c;
+	rebuild ();
+}
+
+/** the chords of the song that sound in the region */
+void
+ScoreView::place_chords ()
+{
+	_chords.clear ();
+	if (_percussion || _drum_content) {
+		return;
+	}
+	for (auto const& e : _song_chords) {
+		int64_t const start = e.start - _origin;
+		if (start >= _r_end || start + e.length <= _r_start) {
+			continue;
+		}
+		ChordSym c;
+		c.tick = std::max (start, _r_start); /* one that sounds already: at the start of the region */
+		if (_bar_len - c.tick % _bar_len <= grid / 4) {
+			/* a hair before a bar line: on it */
+			c.tick += _bar_len - c.tick % _bar_len;
+		}
+		if (c.tick >= _r_end) {
+			continue;
+		}
+		c.root = e.chord.root;
+		c.bass = e.chord.bass == e.chord.root ? -1 : e.chord.bass;
+		/* the name as in the Chords row, after the root */
+		ChordTheory::Chord plain (e.chord);
+		plain.root = 0;
+		plain.bass = -1;
+		c.suffix   = ChordPads::chord_name (plain, 0).substr (1);
+		_chords.push_back (c);
+	}
+}
+
+/** widen a bar whose chord symbols would run into each other */
+void
+ScoreView::make_room_for_chords (Bar& bar, size_t b)
+{
+	int64_t const         bar0 = (int64_t) b * _bar_len;
+	std::vector<ChordSym> here;
+	for (auto const& c : _chords) {
+		if (c.tick >= bar0 && c.tick < bar0 + _bar_len) {
+			here.push_back (c);
+		}
+	}
+	if (here.empty ()) {
+		return;
+	}
+
+	/* drawn nowhere, for the widths */
+	Cairo::RefPtr<Cairo::Context> cr = Cairo::Context::create (Cairo::ImageSurface::create (Cairo::FORMAT_A8, 1, 1));
+	std::vector<double> width;
+	for (auto const& c : here) {
+		width.push_back (draw_chord_symbol (cr, c, 0, 0, fifths_at (b)) + _sp * 0.6);
+	}
+
+	double const most = std::max (bar.width, _sp * 50);
+	for (int pass = 0; pass < 4; ++pass) {
+		double f = 1;
+		for (size_t i = 0; i < here.size (); ++i) {
+			double const x0 = tick_offset (bar, here[i].tick - bar0);
+			double const x1 = i + 1 < here.size () ? tick_offset (bar, here[i + 1].tick - bar0) : bar.width;
+			f = std::max (f, width[i] / std::max (0.1, x1 - x0));
+		}
+		/* chords on top of each other can not be helped */
+		f = std::min (f, most / bar.width);
+		if (f <= 1.001) {
+			break;
+		}
+		double const x0 = _sp * 1.4 + bar.key_x;
+		for (auto& ox : bar.onset_x) {
+			ox = bar.key_x + (ox - bar.key_x) * f;
+		}
+		bar.width = x0 + (bar.width - x0) * f;
+	}
+}
+
+/** x of a tick in a bar (from the left edge, before the bar is stretched): between the onsets */
+double
+ScoreView::tick_offset (Bar const& bar, int64_t t) const
+{
+	std::vector<std::pair<int64_t, double>> pts;
+	if (bar.onsets.empty () || bar.onsets.front () > 0) {
+		pts.push_back (std::make_pair ((int64_t) 0, _sp * 1.4 + bar.key_x));
+	}
+	for (size_t k = 0; k < bar.onsets.size (); ++k) {
+		pts.push_back (std::make_pair (bar.onsets[k], _sp * 1.4 + bar.onset_x[k]));
+	}
+	pts.push_back (std::make_pair (_bar_len, bar.width));
+	for (size_t k = 0; k + 1 < pts.size (); ++k) {
+		if (t >= pts[k].first && t <= pts[k + 1].first) {
+			double const f = (double) (t - pts[k].first) / std::max<int64_t> (1, pts[k + 1].first - pts[k].first);
+			return pts[k].second + f * (pts[k + 1].second - pts[k].second);
+		}
+	}
+	return pts.back ().second;
 }
 
 void
@@ -617,6 +661,8 @@ ScoreView::rebuild ()
 
 	size_t const n_bars = std::max<int64_t> (1, (r_end + _bar_len - 1) / _bar_len);
 
+	place_chords ();
+
 	/* segments per bar and staff */
 	std::vector<std::vector<Seg>> segs[2];
 	segs[0].resize (n_bars);
@@ -649,7 +695,7 @@ ScoreView::rebuild ()
 		 * the least note time outside its scale; the track's key when the
 		 * notes fit it about as well */
 		_fifths = 0;
-		if (!_percussion && !_drum_content) {
+		if (!_percussion && !_drum_content && _scales.empty ()) {
 			double w[12] = { 0 };
 			double total = 0;
 			for (auto const& n : model->notes ()) {
@@ -672,23 +718,7 @@ ScoreView::rebuild ()
 					_fifths = f;
 				}
 			}
-			MusicalKey const* key = _track ? _track->key () : 0;
-			if (_key_hint) {
-				/* the key set for the region (Chord Pads): the major key holding most of its scale
-				 * (C dorian: B flat major, C harmonic minor: E flat major), the fewest accidentals on a tie */
-				int best_in = -1;
-				for (int f = -7; f <= 7; ++f) {
-					int in = 0;
-					for (int pc = 0; pc < 12; ++pc) {
-						in += ((_key_hint >> pc) & 1) && in_major (pc, f);
-					}
-					if (in > best_in || (in == best_in && std::abs (f) < std::abs (_fifths))) {
-						best_in = in;
-						_fifths = f;
-					}
-				}
-				key = 0;
-			}
+			MusicalKey const* key = _track ? _track->key_at (_region->position ()) : 0;
 			for (int f = -7; key && f <= 7; ++f) {
 				bool same = true;
 				for (int pc = 0; pc < 12; ++pc) {
@@ -707,7 +737,11 @@ ScoreView::rebuild ()
 		 * current key (more than 15% of its note time outside) and fits
 		 * another one at least twice as well starts a new key */
 		_bar_fifths.assign (n_bars, _fifths);
-		if (!_percussion && !_drum_content && !_key_hint && n_bars > 2) { /* a set key holds for the whole region */
+		if (!_percussion && !_drum_content && !_scales.empty ()) {
+			/* the scales that are set, instead of a guess */
+			_bar_fifths = KeySignature::of_bars (_scales, origin, origin + r_start, _bar_len, n_bars, grid / 4);
+			_fifths     = _bar_fifths.front ();
+		} else if (!_percussion && !_drum_content && n_bars > 2) {
 			std::vector<std::array<double, 12>> wb (n_bars);
 			for (auto& a : wb) {
 				a.fill (0);
@@ -889,7 +923,7 @@ ScoreView::rebuild ()
 			}
 		}
 
-		analyze_harmony_and_dynamics (qnotes, n_bars);
+		analyze_dynamics (qnotes);
 
 		load_marks ();
 		if (_user_marks) {
@@ -991,7 +1025,7 @@ ScoreView::rebuild ()
 		bar.onset_x.clear ();
 
 		/* a key change takes room at the bar start */
-		bar.key_x = (b > 0 && fifths_at (b) != fifths_at (b - 1)) ? key_change_width (fifths_at (b - 1), fifths_at (b)) : 0;
+		bar.key_x = key_change_room (b);
 
 		/* spacing: grows with the square root of the duration */
 		double x = bar.key_x;
@@ -1014,120 +1048,21 @@ ScoreView::rebuild ()
 			x += _sp * (1.8 + 1.5 * std::sqrt ((double) gap / grid));
 		}
 		bar.width = _sp * 1.4 + x + _sp * 0.4;
+		make_room_for_chords (bar, b);
 	}
 
 	layout ();
 }
 
 void
-ScoreView::analyze_harmony_and_dynamics (std::vector<std::pair<std::pair<int64_t, int64_t>, NotePtr>> const& notes, size_t n_bars)
+ScoreView::analyze_dynamics (std::vector<std::pair<std::pair<int64_t, int64_t>, NotePtr>> const& notes)
 {
-	_chords.clear ();
 	_dyns.clear ();
 	_hairpins.clear ();
 	_accents.clear ();
 
 	if (notes.empty ()) {
 		return;
-	}
-
-	/* chord symbols: per beat, the template that explains the most note
-	 * time (notes struck in the beat count more); a beat keeps the chord
-	 * before it unless the new chord fits clearly better (passing notes) */
-	if (!_percussion && !_drum_content) {
-		int64_t const bt     = beat_ticks ();
-		int64_t const n_beat = (int64_t) n_bars * _bar_len / bt;
-		auto const&   tpl    = chord_templates ();
-
-		struct Cand { int root, q, bass; double score; };
-		auto score = [&] (double const* w, int bass_pc, int root, int q) {
-			std::vector<int> const& iv (tpl[q].iv);
-			bool in[12] = { false };
-			for (int i : iv) {
-				in[(root + i) % 12] = true;
-			}
-			double s = 0;
-			for (int pc = 0; pc < 12; ++pc) {
-				s += in[pc] ? w[pc] : -w[pc];
-			}
-			for (int i : iv) {
-				if (w[(root + i) % 12] < 0.03) {
-					/* missing tones: the fifth may go, the root when it is not the bass, extensions may not */
-					s -= (i == 7) ? 0.02 : (i == 0 ? 0.05 : ((i == 3 || i == 4) ? 0.12 : 0.1));
-				}
-			}
-			s += (bass_pc == root) ? 0.08 : 0;
-			s -= 0.012 * iv.size ();
-			return s;
-		};
-
-		ChordSym cur;
-		cur.tick    = -1;
-		cur.quality = -1;
-		for (int64_t b = 0; b < n_beat; ++b) {
-			int64_t const b0 = b * bt, b1 = b0 + bt;
-			if (b1 <= _r_start || b0 >= _r_end) {
-				continue;
-			}
-			double w[12] = { 0 };
-			int    low = 128;
-			for (auto const& qn : notes) {
-				int64_t const s = qn.first.first, e = qn.first.second;
-				int64_t const ov = std::min (e, b1) - std::max (s, b0);
-				if (ov <= 0) {
-					continue;
-				}
-				int const p = qn.second->note ();
-				w[p % 12] += ov + ((s >= b0) ? bt / 2 : 0);
-				if (ov >= bt / 4 || s >= b0) {
-					low = std::min (low, p);
-				}
-			}
-			double tot = 0;
-			for (double v : w) {
-				tot += v;
-			}
-			if (tot < bt * 0.75) {
-				/* (nearly) nothing sounds: the previous chord goes on */
-				continue;
-			}
-			for (double& v : w) {
-				v /= tot;
-			}
-			int const bass_pc = low < 128 ? low % 12 : -1;
-
-			Cand best = { 0, 0, -1, -1e9 };
-			for (int r = 0; r < 12; ++r) {
-				for (size_t q = 0; q < tpl.size (); ++q) {
-					double const s = score (w, bass_pc, r, q);
-					if (s > best.score) {
-						best = { r, (int) q, -1, s };
-					}
-				}
-			}
-			if (best.score < 0.2) {
-				continue;
-			}
-			best.bass = (bass_pc >= 0 && bass_pc != best.root) ? bass_pc : -1;
-			if (cur.quality >= 0) {
-				if (best.root == cur.root && best.q == cur.quality && best.bass == cur.bass) {
-					continue;
-				}
-				double const keep = score (w, bass_pc, cur.root, cur.quality);
-				if (keep >= best.score - 0.15 && (b % (_bar_len / bt)) != 0) {
-					/* passing notes inside the bar */
-					continue;
-				}
-				if (keep >= best.score - 0.04) {
-					continue;
-				}
-			}
-			cur.tick    = b0;
-			cur.root    = best.root;
-			cur.quality = best.q;
-			cur.bass    = best.bass;
-			_chords.push_back (cur);
-		}
 	}
 
 	/* dynamics: onsets (both staves) with their mean velocity, smoothed
@@ -1292,7 +1227,8 @@ ScoreView::analyze_harmony_and_dynamics (std::vector<std::pair<std::pair<int64_t
 	}
 }
 
-void
+/** @return x after the symbol */
+double
 ScoreView::draw_chord_symbol (Cairo::RefPtr<Cairo::Context> cr, ChordSym const& c, double x, double y, int fifths)
 {
 	double const fs = _sp * 1.7;
@@ -1305,25 +1241,25 @@ ScoreView::draw_chord_symbol (Cairo::RefPtr<Cairo::Context> cr, ChordSym const& 
 		cr->get_text_extents (s, te);
 		x += te.x_advance;
 	};
-	auto acc = [&] (int alter, double size) {
+	auto acc = [&] (int alter, double size, double dy) {
 		if (!alter) {
 			return;
 		}
 		uint32_t const g = alter > 0 ? AccSharp : AccFlat;
 		double const   sc = size / (_sp * 4) * 1.0;
-		draw_glyph (cr, g, x + _sp * 0.08, y - size * 0.36, sc);
+		draw_glyph (cr, g, x + _sp * 0.08, y + dy - size * 0.36, sc);
 		x += glyph_width (cr, g) * sc + _sp * 0.15;
 	};
 	auto note_name = [&] (int pc, double size) {
 		int l, a;
 		chord_root_name (pc, fifths, l, a);
 		text (std::string (1, "CDEFGAB"[l]), size, 0);
-		acc (a, size);
+		acc (a, size, 0);
 	};
 
 	note_name (c.root, fs);
 	/* the suffix is smaller and raised; b/# before a number are accidentals */
-	std::string const suffix (chord_templates ()[c.quality].name);
+	std::string const& suffix (c.suffix);
 	double const ss = fs * 0.72;
 	std::string run;
 	for (size_t i = 0; i < suffix.size (); ++i) {
@@ -1331,7 +1267,7 @@ ScoreView::draw_chord_symbol (Cairo::RefPtr<Cairo::Context> cr, ChordSym const& 
 		if ((ch == 'b' || ch == '#') && i + 1 < suffix.size () && isdigit (suffix[i + 1])) {
 			text (run, ss, -fs * 0.28);
 			run.clear ();
-			acc (ch == '#' ? 1 : -1, ss);
+			acc (ch == '#' ? 1 : -1, ss, -fs * 0.28);
 		} else {
 			run += ch;
 		}
@@ -1341,6 +1277,7 @@ ScoreView::draw_chord_symbol (Cairo::RefPtr<Cairo::Context> cr, ChordSym const& 
 		text ("/", fs, 0);
 		note_name (c.bass, fs);
 	}
+	return x;
 }
 
 void
@@ -1545,6 +1482,12 @@ ScoreView::key_change_width (int from, int to) const
 }
 
 double
+ScoreView::key_change_room (size_t bar) const
+{
+	return (bar > 0 && fifths_at (bar) != fifths_at (bar - 1)) ? key_change_width (fifths_at (bar - 1), fifths_at (bar)) : 0;
+}
+
+double
 ScoreView::system_height () const
 {
 	if (_percussion) {
@@ -1605,6 +1548,18 @@ ScoreView::layout ()
 	double const right_edge  = _page_x + _page_w - _margin;
 	double const top_margin  = _margin * 0.6;
 
+	/* a system starts with its key signature: no room for a key change in its first bar */
+	auto set_key_room = [this] (Bar& bar, double room) {
+		double const d = room - bar.key_x;
+		if (d) {
+			for (auto& ox : bar.onset_x) {
+				ox += d;
+			}
+			bar.width += d;
+			bar.key_x = room;
+		}
+	};
+
 	size_t page = 0;
 	double y    = page_top (0) + top_margin + _title_h;
 	size_t b    = 0;
@@ -1626,13 +1581,25 @@ ScoreView::layout ()
 
 		double w = 0;
 		size_t n = 0;
-		while (b + n < _bars.size () && (n == 0 || s.x0 + w + _bars[b + n].width <= right_edge)) {
+		while (b + n < _bars.size ()) {
+			set_key_room (_bars[b + n], n ? key_change_room (b + n) : 0);
+			if (n && s.x0 + w + _bars[b + n].width > right_edge) {
+				break;
+			}
 			w += _bars[b + n].width;
 			++n;
 		}
+		/* the key changes at the line break: the new signature is announced at the end of this system.
+		 * Without room for it, the last bar goes to the next system */
+		s.courtesy = b + n < _bars.size () ? key_change_room (b + n) : 0;
+		while (n > 1 && s.courtesy > 0 && s.x0 + w + s.courtesy > right_edge) {
+			--n;
+			w -= _bars[b + n].width;
+			s.courtesy = key_change_room (b + n);
+		}
 		s.n_bars = n;
 		bool const last = (b + n >= _bars.size ());
-		double const room = right_edge - s.x0;
+		double const room = right_edge - s.x0 - s.courtesy;
 		s.stretch = (!last && w > 0) ? std::max (1., room / w) : std::min (1.5, std::max (1., room / std::max (1., w)));
 
 		double bx = s.x0;
@@ -1686,8 +1653,120 @@ ScoreView::on_expose_event (GdkEventExpose* ev)
 	Cairo::RefPtr<Cairo::Context> cr = get_window ()->create_cairo_context ();
 	cr->rectangle (ev->area.x, ev->area.y, ev->area.width, ev->area.height);
 	cr->clip ();
-	draw (cr);
+
+	Gdk::Rectangle const area (ev->area.x, ev->area.y, ev->area.width, ev->area.height);
+	Gdk::Rectangle const& p (_picture_area);
+	bool const inside = area.get_x () >= p.get_x () && area.get_y () >= p.get_y ()
+	                    && area.get_x () + area.get_width () <= p.get_x () + p.get_width ()
+	                    && area.get_y () + area.get_height () <= p.get_y () + p.get_height ();
+	if (!_picture || !_picture_valid || !inside) {
+		_picture_area = visible_area ();
+		_picture_area.join (area);
+		_picture = Cairo::Surface::create (cr->get_target (), Cairo::CONTENT_COLOR, _picture_area.get_width (), _picture_area.get_height ());
+		Cairo::RefPtr<Cairo::Context> pc = Cairo::Context::create (_picture);
+		pc->translate (-_picture_area.get_x (), -_picture_area.get_y ());
+		_picture_valid = true;
+		draw (pc);
+	}
+	cr->set_source (_picture, _picture_area.get_x (), _picture_area.get_y ());
+	cr->paint ();
+	draw_playhead (cr);
 	return true;
+}
+
+void
+ScoreView::queue_draw ()
+{
+	_picture_valid = false;
+	Gtk::DrawingArea::queue_draw ();
+}
+
+Gdk::Rectangle
+ScoreView::visible_area () const
+{
+	Gtk::Allocation const a (get_allocation ());
+	Gtk::Viewport const*  vp = dynamic_cast<Gtk::Viewport const*> (get_parent ());
+	if (!vp) {
+		return Gdk::Rectangle (0, 0, a.get_width (), a.get_height ());
+	}
+	int const y0 = std::max (0, (int) vp->get_vadjustment ()->get_value ());
+	int const y1 = std::min (a.get_height (), y0 + vp->get_height ());
+	return Gdk::Rectangle (0, y0, a.get_width (), std::max (1, y1 - y0));
+}
+
+void
+ScoreView::set_playhead (int64_t tick, bool rolling, bool follow)
+{
+	if (tick != _playhead || rolling != _playing) {
+		queue_playhead ();
+		_playhead = tick;
+		_playing  = rolling;
+		queue_playhead ();
+	}
+
+	double x;
+	size_t system;
+	if (!rolling || !playhead_place (x, system)) {
+		_followed_system = -1;
+	} else if (follow && !_drag_note && !_lasso && _followed_system != (int64_t) system) {
+		/* once for each system: in between the user can scroll away */
+		_followed_system = system;
+		ensure_visible (_playhead - _origin);
+	}
+}
+
+/** @return false if the playhead is outside the region */
+bool
+ScoreView::playhead_place (double& x, size_t& system) const
+{
+	if (_playhead == NO_PLAYHEAD || _bars.empty () || _systems.empty ()) {
+		return false;
+	}
+	int64_t const t = _playhead - _origin;
+	double        y;
+	if (t < _r_start || t >= _r_end || !position_of (t, 71, x, y)) {
+		return false;
+	}
+	x += _sp * 0.6; /* the middle of a note head */
+	system = _bars[t / _bar_len].system;
+	return true;
+}
+
+/** redraw the system with the playhead, with room for notes far outside the staves */
+void
+ScoreView::queue_playhead ()
+{
+	double x;
+	size_t system;
+	if (playhead_place (x, system)) {
+		int const y0 = std::max (0, (int) (_systems[system].y - _sp * 10));
+		queue_draw_area (0, y0, get_width (), (int) (system_height () + _sp * 20));
+	}
+}
+
+void
+ScoreView::draw_playhead (Cairo::RefPtr<Cairo::Context> cr)
+{
+	double x;
+	size_t system;
+	if (!playhead_place (x, system)) {
+		return;
+	}
+	cr->set_source_rgb (play_rgb[0], play_rgb[1], play_rgb[2]);
+	if (_playing) {
+		int64_t const t = _playhead - _origin;
+		for (auto const& h : _hits) {
+			if (t >= h.start && t < h.end) {
+				draw_glyph (cr, h.glyph, h.x, h.y);
+			}
+		}
+	}
+	System const& sys (_systems[system]);
+	double const  y0 = staff_y (sys, 0) - 2 * _sp;
+	double const  y1 = staff_y (sys, _percussion ? 0 : 1) + 6 * _sp;
+	double const  w  = std::max (1.5, _sp * 0.16);
+	cr->rectangle (x - w / 2, y0, w, y1 - y0);
+	cr->fill ();
 }
 
 void
@@ -1821,13 +1900,23 @@ ScoreView::draw (Cairo::RefPtr<Cairo::Context> cr)
 		double const top0 = staff_y (sys, 0);
 		double const top1 = staff_y (sys, 1);
 
+		/* the key change of the next system, announced after a double bar line */
+		if (sys.courtesy > 0 && !_percussion) {
+			size_t const next = sys.first_bar + sys.n_bars;
+			cr->set_line_width (line_w * 1.2);
+			cr->move_to (x_end - sp * 0.4, top0);
+			cr->line_to (x_end - sp * 0.4, top1 + 4 * sp);
+			cr->stroke ();
+			draw_key (x_end + sp * 0.6, top0, top1, fifths_at (next - 1), fifths_at (next));
+		}
+
 		/* staff lines */
 		cr->set_line_width (line_w);
 		for (int st = 0; st < (_percussion ? 1 : 2); ++st) {
 			double const top = st == 0 ? top0 : top1;
 			for (int l = 0; l < 5; ++l) {
 				cr->move_to (margin, top + l * sp);
-				cr->line_to (x_end, top + l * sp);
+				cr->line_to (x_end + sys.courtesy, top + l * sp);
 			}
 		}
 		cr->stroke ();
@@ -2166,6 +2255,11 @@ ScoreView::draw (Cairo::RefPtr<Cairo::Context> cr)
 							ht.y0   = y_of (ds[m].first) - sp * 0.6;
 							ht.y1   = y_of (ds[m].first) + sp * 0.6;
 							ht.note = note;
+							ht.glyph = h;
+							ht.x     = x + head_dx[m];
+							ht.y     = y_of (ds[m].first);
+							ht.start = (int64_t) (sys.first_bar + bi) * _bar_len + p.start;
+							ht.end   = ht.start + p.len;
 							_hits.push_back (ht);
 						}
 					}
@@ -2368,23 +2462,7 @@ ScoreView::draw (Cairo::RefPtr<Cairo::Context> cr)
 			/* x of any tick in the bar: between the onsets */
 			{
 				int64_t const bar0 = (int64_t) (sys.first_bar + bi) * _bar_len;
-				std::vector<std::pair<int64_t, double>> pts;
-				if (bar.onsets.empty () || bar.onsets.front () > 0) {
-					pts.push_back (std::make_pair ((int64_t) 0, bx + (sp * 1.4 + bar.key_x) * sys.stretch));
-				}
-				for (auto t : bar.onsets) {
-					pts.push_back (std::make_pair (t, onset_x (t)));
-				}
-				pts.push_back (std::make_pair (_bar_len, bx + bw));
-				auto tick_x = [&] (int64_t t) {
-					for (size_t k = 0; k + 1 < pts.size (); ++k) {
-						if (t >= pts[k].first && t <= pts[k + 1].first) {
-							double const f = (double) (t - pts[k].first) / std::max<int64_t> (1, pts[k + 1].first - pts[k].first);
-							return pts[k].second + f * (pts[k + 1].second - pts[k].second);
-						}
-					}
-					return pts.back ().second;
-				};
+				auto tick_x = [&] (int64_t t) { return bx + tick_offset (bar, t) * sys.stretch; };
 
 				/* chord symbols above the treble staff */
 				for (auto const& ch : _chords) {

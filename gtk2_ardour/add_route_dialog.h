@@ -73,7 +73,6 @@ public:
 		MidiBus,
 		VCAMaster,
 		FoldbackBus,
-		ChordTrack, ///< a MIDI track playing chord events (ChordGenerator)
 	};
 	TypeWanted type_wanted ();
 

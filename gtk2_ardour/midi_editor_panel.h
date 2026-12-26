@@ -78,6 +78,7 @@ private:
 	Gtk::ScrolledWindow score_scroller;
 	ScoreView           score_view;
 	std::shared_ptr<ARDOUR::MidiRegion> _region;
+	PBD::ScopedConnectionList           _key_connections;
 	std::shared_ptr<ARDOUR::MidiTrack>  _track;
 	Pianoroll*          _pianoroll;
 	EditorMode          _mode;
@@ -85,7 +86,10 @@ private:
 	ArdourWidgets::ArdourButton key_button;
 	ArdourWidgets::ArdourButton drum_button;
 	ArdourWidgets::ArdourButton score_button;
-	void load_region_key ();
+	void load_scales ();
+	void load_chords ();
+	sigc::connection _playhead_timer;
+	void update_playhead ();
 	ArdourWidgets::ArdourButton all_drums_button;
 	ArdourWidgets::ArdourButton drum_notation_button;
 

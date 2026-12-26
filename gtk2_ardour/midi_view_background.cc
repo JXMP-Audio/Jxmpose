@@ -247,6 +247,12 @@ MidiViewBackground::get_note_positions (std::vector<int>& numbers, std::vector<d
 	}
 }
 
+std::vector<std::pair<double, ARDOUR::MusicalKey const*>>
+MidiViewBackground::lines_keys () const
+{
+	return { { 0., midi_track ()->key () } };
+}
+
 void
 MidiViewBackground::setup_note_lines()
 {
@@ -304,7 +310,7 @@ MidiViewBackground::setup_note_lines()
 
 	std::shared_ptr<ARDOUR::MidiTrack> mt (midi_track());
 	bool show_key = mt->key_enforcement_policy() & ARDOUR::ShowKey;
-	ARDOUR::MusicalKey const * key = mt->key();
+	auto const keys = lines_keys ();
 
 	for (int i = highest_note(); i >= lowest_note(); i--) {
 
@@ -317,38 +323,9 @@ MidiViewBackground::setup_note_lines()
 		y = note_to_y (i);
 		if (y >= contents_height()) break;
 
-		switch (i % 12) {
-		case 1:
-		case 3:
-		case 6:
-		case 8:
-		case 10:
-			if (show_key && key) {
-				if (key->in_key (i)) {
-					color = black;
-				} else {
-					color = offkey;
-				}
-			} else {
-				color = black;
-			}
-			break;
-		case 4:
-		case 11:
+		if (i % 12 == 4 || i % 12 == 11) {
 			/* this is the line corresponding to the division between B & C and E & F */
 			_note_lines->add_rect (i, ArdourCanvas::Rect (0., y, ArdourCanvas::COORD_MAX, y + 1.), divider);
-			[[fallthrough]];
-		default:
-			if (show_key && key) {
-				if (key->in_key (i)) {
-					color = white;
-				} else {
-					color = offkey;
-				}
-			} else {
-				color = white;
-			}
-			break;
 		}
 
 		if (y + h > contents_height()) {
@@ -356,7 +333,18 @@ MidiViewBackground::setup_note_lines()
 			h -= y + h - contents_height();
 		}
 
-		_note_lines->add_rect (i, ArdourCanvas::Rect (0., y, ArdourCanvas::COORD_MAX, y + h), color);
+		bool const black_key = i % 12 == 1 || i % 12 == 3 || i % 12 == 6 || i % 12 == 8 || i % 12 == 10;
+
+		for (size_t k = 0; k < keys.size (); ++k) {
+			if (show_key && keys[k].second && !keys[k].second->in_key (i)) {
+				color = offkey;
+			} else {
+				color = black_key ? black : white;
+			}
+			double const x1 = k + 1 < keys.size () ? keys[k + 1].first : ArdourCanvas::COORD_MAX;
+			/* one rect of a row has its number, see get_note_positions() */
+			_note_lines->add_rect (k == 0 ? i : -1, ArdourCanvas::Rect (keys[k].first, y, x1, y + h), color);
+		}
 
 	}
 

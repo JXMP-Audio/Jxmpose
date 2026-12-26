@@ -17,6 +17,10 @@ Settings you need less often are in the **⋯** menu at the top right: MIDI
 channel, length and velocity of new notes, which region(s) to edit, note
 colours, zoom focus and *Follow Playhead*. **A** shows automation lanes.
 
+With *Key Enforcement › Show notes-in-scale in MIDI backgrounds* in the track's
+menu, rows outside the scale are darker. When the scale of the song changes
+inside the region, the rows change there, too.
+
 | Do this | How |
 |---|---|
 | Transpose the selected notes | `↑` / `↓` (semitone), `Alt+↑` / `Alt+↓` (octave) |
@@ -44,9 +48,24 @@ shaded.
 
 Music notation, styled like MuseScore: A4 pages (or one continuous sheet),
 the region name as the title, an input bar above and a status bar below.
-Triplets, two voices, key signature, chord symbols, dynamics (pp–ff),
-hairpins, accents and staccato are worked out from the MIDI.
-Drum regions are shown as drum notation.
+Triplets, two voices, dynamics (pp–ff), hairpins, accents and staccato are
+worked out from the MIDI. Drum regions are shown as drum notation.
+
+**Chord symbols** above the staff are the chords of the song, from the
+[Chords row](chord-track.md), whatever the notes of the region are. A chord
+that sounds already when the region starts is written at its start.
+
+**Key signature:** when the song has scales, the score follows them, also when
+the scale changes inside the region: a double bar line, naturals for what no
+longer counts, then the new signature. When that falls on a new line, it is
+announced at the end of the line before. A signature changes at a bar line, so
+a scale that starts inside a bar shows from the next bar on. Relative keys such
+as C major and A minor have the same signature. Without a scale the key is
+worked out from the notes.
+
+**Playback:** a red line shows the playhead, and during playback the notes at it
+are red. The score scrolls along when *Follow Playhead* is on (in the **⋯** menu
+of the Key view).
 
 **Writing notes:** press `N` (note input; a cursor shows where notes go),
 pick a value with `3`–`7` (16th … whole note, `.` dotted, `Ctrl+3`
@@ -60,8 +79,8 @@ drag lassoes), `↑`/`↓` transpose (`Ctrl`: octave, `Alt+Shift`: diatonic),
 length, `Q`/`W` halve/double, `R` repeats, `Delete` removes. See the
 [shortcut list](shortcuts.md#score-notation) for all keys.
 
-Chords have their own track now: see [The chord track](chord-track.md).
+The chords and the scale belong to the song: see [Chords and scale](chord-track.md).
 
 ---
 
-[‹ Editing in the timeline](editing.md) · [Contents](README.md) · [The chord track ›](chord-track.md)
+[‹ Editing in the timeline](editing.md) · [Contents](README.md) · [Chords and scale ›](chord-track.md)

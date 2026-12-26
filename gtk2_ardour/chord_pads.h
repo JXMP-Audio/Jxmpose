@@ -34,7 +34,7 @@
 #include "ardour/chord_theory.h"
 
 namespace ARDOUR {
-	class MidiTrack;
+	class ChordPlayer;
 }
 
 /** Chord pads (like Cubase's): a grid of pads, each holding a chord built from a root, a chord type, a
@@ -47,9 +47,8 @@ public:
 	ChordPads ();
 	~ChordPads ();
 
-	void set_track (std::shared_ptr<ARDOUR::MidiTrack>);
-	void set_channel (int c) { _channel = c; } ///< MIDI channel the pads play and write (0 .. 15)
-	int  channel () const { return _channel; }
+	/** the chord player the pads sound through (none: they are silent) */
+	void set_player (std::shared_ptr<ARDOUR::ChordPlayer>);
 
 	/** MIDI notes of a pad, lowest first */
 	std::vector<uint8_t> pitches (int pad) const;
@@ -83,7 +82,7 @@ public:
 
 	typedef ChordTheory::Chord Chord;
 	static std::vector<int> chord_pitches (Chord const&);
-	static std::string      chord_name (Chord const&);
+	static std::string      chord_name (Chord const&, int spelling = -1); ///< spelling as for chord_markup ()
 	/** the name as pango markup, Cubase style (B\u266dmin<sup>7</sup>) */
 	static std::string      chord_markup (Chord const&, int spelling = -1); ///< spelling: -1 the key's, 0 sharps, 1 flats
 	/** degree in the current key (I, ii, V7 ...), empty outside it */
@@ -91,6 +90,8 @@ public:
 	static Chord const&     pad (int i) { return _pads[i]; }
 	/** name of a pitch class, with flats in flat keys (Bb, Eb ...) and sharps otherwise */
 	static const char*      pc_name (int pc);
+	/** true if a key is written with flats */
+	static bool             flat_spelling (int root, int scale);
 
 	/** how well `next` follows `last` by the circle of fifths: 3 best (a step around the circle or its
 	 *  relative), 2 good (two steps), 1 possible (three), 0 far; -1 the same chord */
@@ -118,10 +119,7 @@ private:
 	static int                _scale;     ///< index into the scales
 
 	int                                         _sel;
-	std::shared_ptr<ARDOUR::MidiTrack>          _track;
-	std::vector<uint8_t>                        _sounding;
-	uint8_t                                     _sounding_ch;
-	int                                         _channel;
+	std::weak_ptr<ARDOUR::ChordPlayer>          _player;
 	sigc::connection                            _stop_timer;
 
 	Chord                                       _last;     ///< the chord heard last (pad or circle)

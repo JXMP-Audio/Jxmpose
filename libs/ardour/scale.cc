@@ -74,7 +74,7 @@ MusicalMode::init ()
 	register_scales (TwelveTone, { _("Minor"), _("Aeolian") }, PitchClass, {  2, 3, 5, 7, 8, 10 });
 	register_scales (TwelveTone, { _("Dorian"), _("Melodic Minor Descending") }, PitchClass, { 2,3,5,7,9,10 });
 
-	register_scale (TwelveTone, _("Harmonic Minor"), PitchClass, { 2,3,5,8,11 });
+	register_scale (TwelveTone, _("Harmonic Minor"), PitchClass, { 2,3,5,7,8,11 });
 	register_scale (TwelveTone, _("Blues Scale"), PitchClass, { 2,3,4,7,9 });
 	register_scale (TwelveTone, _("Melodic Minor Ascending"), PitchClass, { 2,3,5,7,9,11 });
 	register_scale (TwelveTone, _("Phrygian"), PitchClass, { 1,3,5,7,8,10 });
@@ -90,7 +90,7 @@ MusicalMode::init ()
 	register_scale (TwelveTone, _("Double Harmonic"), PitchClass, { 1,4,5,7,8,11 });
 	register_scale (TwelveTone, _("Enigmatic"), PitchClass, { 1,4,6,8,10,11 });
 	register_scale (TwelveTone, _("Hirajoshi"), PitchClass, { 2,3,7,8 });
-	register_scale (TwelveTone, _("Hungarian Minor"), PitchClass, { 1,2,5,6,7,9 });
+	register_scale (TwelveTone, _("Hungarian Minor"), PitchClass, { 2,3,6,7,8,11 });
 	register_scale (TwelveTone, _("Hungarian Major"), PitchClass, { 3,4,6,7,9,10 });
 	register_scale (TwelveTone, _("Kumoi"), PitchClass, { 2,5,7,8 });
 	register_scale (TwelveTone, _("Iwato"), PitchClass, { 1,5,6,10 });
@@ -105,6 +105,11 @@ MusicalMode::init ()
 	register_scale (TwelveTone, _("Mohammedan"), PitchClass, { 2,3,5,7,8,11 });
 	register_scale (TwelveTone, _("Javanese"), PitchClass, { 1,3,5,7,9,10 });
 	register_scale (TwelveTone, _("Persian"), PitchClass, { 1,4,5,6,8,11 });
+	/* the other scales of the chord pads (ChordTheory::scales) */
+	register_scale (TwelveTone, _("Harmonic Major"), PitchClass, { 2,4,5,7,8,11 });
+	register_scale (TwelveTone, _("Phrygian Dominant"), PitchClass, { 1,4,5,7,8,10 });
+	register_scale (TwelveTone, _("Altered"), PitchClass, { 1,3,4,6,8,10 });
+	register_scale (TwelveTone, _("Dorian #4"), PitchClass, { 2,3,6,7,9,10 });
 }
 
 void
@@ -248,13 +253,14 @@ MusicalMode::set_state (XMLNode const & node)
 		return -1;
 	}
 
-	if (!node.get_property (X_("tuning"), _tuning)) {
+	try {
+		if (!node.get_property (X_("tuning"), _tuning) || !node.get_property (X_("type"), _type)) {
+			return -1;
+		}
+	} catch (unknown_enumeration const &) {
 		return -1;
 	}
 	if (!node.get_property (X_("ring"), _ring_id)) {
-		return -1;
-	}
-	if (!node.get_property (X_("type"), _type)) {
 		return -1;
 	}
 	if (!node.get_property (X_("name"), _name)) {
@@ -513,18 +519,65 @@ MusicalKey::MusicalKey (float root, std::string const & mode_name)
 MusicalKey::MusicalKey (MusicalKey const & other)
 	: MusicalMode (other)
 	, _root (other._root)
+	, _midi_notes (other._midi_notes)
 {
-	/* _midi_notes copied from other */
 }
 
 MusicalKey::MusicalKey (XMLNode const & node)
 	: MusicalMode (node)
+	, _root (0)
 {
-	if (!node.get_property (X_("root"), _root)) {
+	if (set_root_and_notes (node)) {
 		throw failed_constructor ();
 	}
+}
 
-	as_midi (_root, _midi_notes);
+/** The root and the MIDI notes, for a mode that was just loaded.
+ *
+ * A session file can hold anything, but the users of a key count on a root
+ * within the octave, and on MIDI notes in ascending order.
+ */
+int
+MusicalKey::set_root_and_notes (XMLNode const & node)
+{
+	float root;
+
+	if (!node.get_property (X_("root"), root) || !std::isfinite (root) || std::fabs (root) > 127) {
+		return -1;
+	}
+
+	switch (_tuning) {
+	case TwelveTone:
+		root = ((int (root) % 12) + 12) % 12;
+		break;
+	}
+
+	/* the other types hold Hz or ratios */
+	const float limit = (_type == PitchClass) ? 12 : (_type == MidiNote) ? 128 : 1e6;
+
+	for (auto e : _elements) {
+		if (!(e >= 0 && e < limit)) { /* also true for NaN */
+			return -1;
+		}
+	}
+
+	if (_type == PitchClass || _type == MidiNote) {
+		if (!std::is_sorted (_elements.begin(), _elements.end())) {
+			return -1;
+		}
+	}
+
+	std::vector<int> notes;
+	as_midi (root, notes);
+
+	if (notes.empty()) {
+		return -1;
+	}
+
+	_root = root;
+	_midi_notes = notes;
+
+	return 0;
 }
 
 float
@@ -614,11 +667,10 @@ MusicalKey::closest_midi_note (int midi_note) const
 		return midi_note;
 	}
 
-	/* lower bound did not equal midi_note, so it must be lower */
+	/* lower bound did not equal midi_note, so it is the next higher one */
 
-	int prev = *lb;
-	++lb;
 	int next = *lb;
+	int prev = *std::prev (lb);
 
 	if ((midi_note - prev) < (next - midi_note)) {
 		return prev;
@@ -691,7 +743,5 @@ MusicalKey::set_state (XMLNode const & node)
 		return -1;
 	}
 
-	node.get_property (X_("root"), _root);
-
-	return 0;
+	return set_root_and_notes (node);
 }

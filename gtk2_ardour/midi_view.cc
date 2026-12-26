@@ -737,6 +737,13 @@ MidiView::button_release (GdkEventButton* ev)
 	return false;
 }
 
+/** the key of the track where a note is (time as in the note) */
+MusicalKey const*
+MidiView::key_at (Temporal::Beats const& t) const
+{
+	return _midi_region ? midi_track ()->key_at (_midi_region->source_beats_to_absolute_time (t)) : midi_track ()->key ();
+}
+
 bool
 MidiView::motion (GdkEventMotion* ev)
 {
@@ -746,7 +753,9 @@ MidiView::motion (GdkEventMotion* ev)
 			double x = ev->x;
 			double y = ev->y;
 			_note_group->canvas_to_item (x, y);
-			if (!midi_track()->key()->in_key (y_to_note (y))) {
+			Temporal::timepos_t const pos (_editing_context.pixel_to_sample (std::max (0.0, _editing_context.canvas_to_timeline (ev->x))));
+			MusicalKey const* key = (_on_timeline || !_midi_region) ? midi_track()->key_at (pos) : key_at (pos.beats ());
+			if (!key->in_key (y_to_note (y))) {
 				remove_ghost_note ();
 				hide_verbose_cursor ();
 				return false;
@@ -947,7 +956,7 @@ MidiView::create_note_at (timepos_t const & source_relative_start, double y, Tem
 	const int  note        = y_to_note(y);
 
 	std::shared_ptr<MidiTrack> mt  (midi_track());
-	MusicalKey const * key (mt->key());
+	MusicalKey const * key (key_at (source_relative_start.beats ()));
 
 	if ((mt->key_enforcement_policy() & NoInsert) && (key && !key->in_key (note))) {
 		return;
@@ -2198,7 +2207,7 @@ MidiView::color_note (NoteBase* ev, int channel)
 		base_color = Gtkmm2ext::change_alpha (base_color, 0.15);
 	}
 
-	if ((midi_track()->key_enforcement_policy() & NoDraw) && !midi_track()->key()->in_key (ev->note()->note())) {
+	if ((midi_track()->key_enforcement_policy() & NoDraw) && !key_at (ev->note()->time())->in_key (ev->note()->note())) {
 		base_color = Gtkmm2ext::change_alpha (base_color, 0.05);
 	}
 
@@ -3411,7 +3420,6 @@ MidiView::note_dropped (NoteBase *, timecnt_t const & d_qn, int8_t dnote, bool c
 	Temporal::Beats last_note_off;
 
 	std::shared_ptr<MidiTrack> mt  (midi_track());
-	MusicalKey const * key (mt->key());
 
 	if (!copy) {
 		// find highest and lowest notes first
@@ -3449,7 +3457,7 @@ MidiView::note_dropped (NoteBase *, timecnt_t const & d_qn, int8_t dnote, bool c
 				continue;
 			}
 
-			int conformed_pitch = key->conform_midi_note (new_pitch, mt->key_enforcement_policy());
+			int conformed_pitch = key_at (new_time)->conform_midi_note (new_pitch, mt->key_enforcement_policy());
 
 			if (conformed_pitch < 0) {
 				continue;
@@ -3502,7 +3510,7 @@ MidiView::note_dropped (NoteBase *, timecnt_t const & d_qn, int8_t dnote, bool c
 				continue;
 			}
 
-			int conformed_pitch = key->conform_midi_note (new_pitch, mt->key_enforcement_policy());
+			int conformed_pitch = key_at (new_time)->conform_midi_note (new_pitch, mt->key_enforcement_policy());
 
 			if (conformed_pitch < 0) {
 				continue;

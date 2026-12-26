@@ -61,7 +61,7 @@
 #include "ardour/buffer.h"
 #include "ardour/buffer_set.h"
 #include "ardour/capturing_processor.h"
-#include "ardour/chord_generator.h"
+#include "ardour/chord_player.h"
 #include "ardour/debug.h"
 #include "ardour/delivery.h"
 #include "ardour/disk_reader.h"
@@ -579,7 +579,7 @@ Route::process_output_buffers (BufferSet& bufs,
 		}
 
 		double pspeed = speed;
-		if ((!run_disk_reader && ((proc == _disk_reader) || (proc == _triggerbox) || (_chord_generator && proc == _chord_generator))) || (!run_disk_writer && proc == _disk_writer)) {
+		if ((!run_disk_reader && ((proc == _disk_reader) || (proc == _triggerbox) || dynamic_cast<ChordPlayer*> (proc.get ()))) || (!run_disk_writer && proc == _disk_writer)) {
 			/* run with speed 0, no-roll */
 			pspeed = 0;
 		}
@@ -1457,6 +1457,17 @@ Route::clear_processors (Placement p)
 	}
 
 	ProcessorList old_list = _processors;
+
+	bool after_amp = false;
+	for (auto const& proc : old_list) {
+		after_amp = after_amp || proc == _amp;
+		if (after_amp == (p == PostFader)) {
+			if (std::shared_ptr<ChordPlayer> cp = std::dynamic_pointer_cast<ChordPlayer> (proc)) {
+				cp->retire (); /* an instrument on the other side of the fader stays */
+			}
+		}
+	}
+
 	{
 		PBD::Mutex::Lock lx (AudioEngine::instance()->process_lock ());
 		PBD::RWLock::WriterLock lm (_processor_lock);
@@ -1523,7 +1534,7 @@ Route::clear_processors (Placement p)
 bool
 Route::is_internal_processor (std::shared_ptr<Processor> p) const
 {
-	if (p == _amp || p == _meter || p == _main_outs || p == _delayline || p == _trim || p == _polarity || (_volume && p == _volume) || (_triggerbox && p == _triggerbox) || (_chord_generator && p == _chord_generator) || (_surround_return && p == _surround_return) || (_surround_send && p == _surround_send)) {
+	if (p == _amp || p == _meter || p == _main_outs || p == _delayline || p == _trim || p == _polarity || (_volume && p == _volume) || (_triggerbox && p == _triggerbox) || (_surround_return && p == _surround_return) || (_surround_send && p == _surround_send)) {
 		return true;
 	}
 	return false;
@@ -1558,6 +1569,12 @@ Route::remove_processor (std::shared_ptr<Processor> processor, ProcessorStreams*
 
 	if (!_session.engine().running()) {
 		return 1;
+	}
+
+	if (need_process_lock) {
+		if (std::shared_ptr<ChordPlayer> cp = std::dynamic_pointer_cast<ChordPlayer> (processor)) {
+			cp->retire (); /* or its notes hang */
+		}
 	}
 
 	bool routing_processor_removed = false;
@@ -2282,6 +2299,13 @@ Route::apply_processor_order (const ProcessorList& new_order)
 	}
 	_processors.insert (oiter, as_it_will_be.begin(), as_it_will_be.end());
 
+	/* held by reorder_processors () */
+	for (auto const& proc : _processors) {
+		if (ChordPlayer* cp = dynamic_cast<ChordPlayer*> (proc.get ())) {
+			cp->release ();
+		}
+	}
+
 	/* If the meter is in a custom position, find it and make a rough note of its position */
 	maybe_note_meter_position ();
 
@@ -2380,6 +2404,30 @@ Route::reorder_processors (const ProcessorList& new_order, ProcessorStreams* err
 			// but since ::reorder_processors() is called
 			// from the GUI thread, this is fine..
 			Glib::usleep(500);
+		}
+	}
+
+	if (AudioEngine::instance()->running()) {
+		/* a chord player that gets other processors behind it: end its notes first, or they hang.
+		 * apply_processor_order () lets it go on */
+		auto behind = [] (ProcessorList const& l, std::shared_ptr<Processor> const& p) {
+			std::set<std::shared_ptr<Processor>> rv;
+			for (auto i = std::find (l.begin (), l.end (), p); i != l.end (); ++i) {
+				if ((*i)->display_to_user ()) {
+					rv.insert (*i);
+				}
+			}
+			return rv;
+		};
+		ProcessorList old_order;
+		{
+			PBD::RWLock::ReaderLock lm (_processor_lock);
+			old_order = _processors;
+		}
+		for (auto const& cp : chord_players ()) {
+			if (behind (old_order, cp) != behind (new_order, cp)) {
+				cp->hold ();
+			}
 		}
 	}
 
@@ -3597,17 +3645,6 @@ Route::set_processor_state (const XMLNode& node, int version)
 		} else if (prop->value() == "diskwriter" && _disk_writer) {
 			_disk_writer->set_state (**niter, version);
 			new_order.push_back (_disk_writer);
-		} else if (prop->value() == "chordgenerator") {
-			if (!_chord_generator) {
-				if (Track* t = dynamic_cast<Track*> (this)) {
-					_chord_generator.reset (new ChordGenerator (_session, *t));
-					_chord_generator->set_owner (this);
-				}
-			}
-			if (_chord_generator) {
-				_chord_generator->set_state (**niter, version);
-				new_order.push_back (_chord_generator);
-			}
 		} else if (prop->value() == "triggerbox") {
 			if (!_triggerbox) {
 				_triggerbox.reset (new TriggerBox (_session, _default_type));
@@ -3741,6 +3778,21 @@ Route::set_processor_state (XMLNode const& node, int version, XMLProperty const*
 			_surround_send.reset (new SurroundSend (_session, _mute_master));
 			_surround_send->set_owner (this);
 			processor = _surround_send;
+		} else if (prop->value() == "chordplayer" || prop->value() == "chordgenerator") {
+			/* "chordgenerator" is the engine of a chord track of older sessions, whose
+			 * chords were in its regions: see Session::convert_chord_tracks (). One is enough there */
+			if (prop->value() == "chordgenerator") {
+				for (auto const& i : new_order) {
+					if (std::dynamic_pointer_cast<ChordPlayer> (i)) {
+						return true;
+					}
+				}
+			}
+			processor.reset (new ChordPlayer (_session));
+			processor->set_owner (this);
+			if (prop->value() == "chordgenerator") {
+				_was_chord_track = true;
+			}
 		} else if (prop->value() == "surreturn") {
 			if (_surround_return) {
 				_surround_return->set_state (node, version);
@@ -6001,16 +6053,6 @@ Route::setup_invisible_processors ()
 		new_processors.insert (writer_pos, _triggerbox);
 	}
 
-	/* CHORD GENERATOR: right after the disk reader, it adds the notes of the chord events */
-	if (_chord_generator) {
-		ProcessorList::iterator reader_pos = find (new_processors.begin(), new_processors.end(), _disk_reader);
-		if (reader_pos != new_processors.end()) {
-			new_processors.insert (++reader_pos, _chord_generator);
-		} else {
-			new_processors.push_front (_chord_generator);
-		}
-	}
-
 	/* EXPORT PROCESSOR */
 	if (_capturing_processor) {
 		assert (!_capturing_processor->display_to_user ());
@@ -6907,23 +6949,64 @@ Route::color() const
 	return presentation_info().color();
 }
 
-void
-Route::add_chord_generator ()
+std::vector<std::shared_ptr<ChordPlayer>>
+Route::chord_players () const
 {
-	if (_chord_generator) {
-		return;
+	std::vector<std::shared_ptr<ChordPlayer>> out;
+	PBD::RWLock::ReaderLock                   lm (_processor_lock);
+	for (auto const& proc : _processors) {
+		if (std::shared_ptr<ChordPlayer> cp = std::dynamic_pointer_cast<ChordPlayer> (proc)) {
+			out.push_back (cp);
+		}
 	}
-	Track* t = dynamic_cast<Track*> (this);
-	if (!t) {
-		return;
+	return out;
+}
+
+std::shared_ptr<ChordPlayer>
+Route::chord_player () const
+{
+	std::vector<std::shared_ptr<ChordPlayer>> const all (chord_players ());
+	for (auto const& cp : all) {
+		if (cp->active ()) {
+			return cp;
+		}
 	}
-	_chord_generator.reset (new ChordGenerator (_session, *t));
-	_chord_generator->set_owner (this);
+	return all.empty () ? std::shared_ptr<ChordPlayer> () : all.front ();
+}
+
+/** a chord player before the instrument and what else changes the notes on their way to it
+ *  @return 0 on success, also when there is one already */
+int
+Route::add_chord_player ()
+{
+	if (chord_player ()) {
+		return 0;
+	}
+	if (_input->n_ports ().n_midi () == 0) {
+		return -1;
+	}
+
+	std::shared_ptr<Processor> before;
 	{
-		PBD::Mutex::Lock lx (AudioEngine::instance()->process_lock ());
-		PBD::RWLock::WriterLock lm (_processor_lock);
-		configure_processors_unlocked (0, &lm); /* places it (setup_invisible_processors) */
+		PBD::RWLock::ReaderLock lm (_processor_lock);
+		/* the disk reader replaces what comes before it */
+		std::shared_ptr<Processor> instrument = the_instrument_unlocked ();
+		ProcessorList::iterator    from       = _processors.begin ();
+		if (_disk_reader) {
+			ProcessorList::iterator reader = find (_processors.begin (), _processors.end (), _disk_reader);
+			if (reader != _processors.end () && (!instrument || find (reader, _processors.end (), instrument) != _processors.end ())) {
+				from = ++reader;
+			}
+		}
+		for (; from != _processors.end () && !before; ++from) {
+			if (*from == _amp || std::dynamic_pointer_cast<PluginInsert> (*from)) {
+				before = *from;
+			}
+		}
 	}
-	processors_changed (RouteProcessorChange ()); /* EMIT SIGNAL */
-	_session.set_dirty ();
+	int const rv = add_processor (std::shared_ptr<Processor> (new ChordPlayer (_session)), before);
+	if (rv == 0) {
+		_session.set_dirty ();
+	}
+	return rv;
 }

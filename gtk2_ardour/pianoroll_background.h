@@ -41,6 +41,7 @@ class PianorollMidiBackground : public MidiViewBackground
 	~PianorollMidiBackground ();
 
 	std::shared_ptr<ARDOUR::MidiTrack> midi_track() const;
+	std::vector<std::pair<double, ARDOUR::MusicalKey const*>> lines_keys () const;
 
 	int height() const;
 	int width() const;

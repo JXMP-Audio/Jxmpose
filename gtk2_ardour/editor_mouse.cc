@@ -67,7 +67,6 @@
 #include "time_axis_view.h"
 #include "audio_time_axis.h"
 #include "audio_region_view.h"
-#include "chord_editor_panel.h"
 #include "midi_region_view.h"
 #include "midi_view.h"
 #include "marker.h"
@@ -1976,18 +1975,6 @@ Editor::edit_region (RegionView* rv)
 		rs.push_back (rv);
 		NoteEditorWindow::open (rs);
 		return;
-	}
-
-	/* a chord region: its chord editor in the open bottom pane, or in a window of its own */
-	if (MidiRegionView* mrv = dynamic_cast<MidiRegionView*> (rv)) {
-		if (mrv->is_chord_region ()) {
-			/* the bottom pane shows it when it is open (the selection does that), else its own window */
-			if (!att_bottom_visible ()) {
-				ChordEditorWindow::open (_session, std::dynamic_pointer_cast<MidiTrack> (mrv->midi_view ()->track ()),
-				                         std::dynamic_pointer_cast<MidiRegion> (mrv->region ()));
-			}
-			return;
-		}
 	}
 
 	switch (UIConfiguration::instance().get_region_edit_disposition()) {

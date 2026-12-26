@@ -36,6 +36,7 @@
 #include "ardour/audioplaylist.h"
 #include "ardour/boost_debug.h"
 #include "ardour/buffer_set.h"
+#include "ardour/chord_player.h"
 #include "ardour/delivery.h"
 #include "ardour/disk_reader.h"
 #include "ardour/disk_writer.h"
@@ -331,6 +332,12 @@ AudioTrack::content_fingerprint () const
 	uint64_t h   = 14695981039346656037ull; /* FNV-1a */
 	auto     add = [&h] (uint64_t v) { h = (h ^ v) * 1099511628211ull; };
 
+	for (auto const& cp : chord_players ()) {
+		if (cp->active ()) {
+			add (cp->fingerprint ());
+		}
+	}
+
 	std::shared_ptr<Playlist> pl = _playlists[DataType::AUDIO];
 	if (!pl) {
 		return h;
@@ -360,6 +367,9 @@ AudioTrack::watch_frozen_content ()
 	if (pl) {
 		pl->ContentsChanged.connect_same_thread (_frozen_connections, std::bind (&AudioTrack::check_frozen_content, this));
 		pl->LayeringChanged.connect_same_thread (_frozen_connections, std::bind (&AudioTrack::check_frozen_content, this));
+	}
+	for (auto const& cp : chord_players ()) {
+		cp->Changed.connect_same_thread (_frozen_connections, std::bind (&AudioTrack::check_frozen_content, this));
 	}
 }
 

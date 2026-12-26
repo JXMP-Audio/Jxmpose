@@ -1454,6 +1454,7 @@ Pianoroll::set_samples_per_pixel (samplecnt_t spp)
 	for (auto & [region,view] : region_view_map) {
 		view->set_samples_per_pixel (spp);
 	}
+	update_scale_changes ();
 
 	update_tempo_based_rulers ();
 
@@ -2273,6 +2274,28 @@ Pianoroll::make_a_region ()
 }
 
 void
+Pianoroll::region_prop_change (PBD::PropertyChange const & what_changed)
+{
+	PBD::PropertyChange interests;
+	interests.add (ARDOUR::Properties::start);
+	interests.add (ARDOUR::Properties::length); /* sent for moves, too */
+
+	if (what_changed.contains (interests)) {
+		/* other scales of the song */
+		update_scale_changes ();
+	}
+}
+
+/** the scale can change along the region: its rows depend on place and zoom */
+void
+Pianoroll::update_scale_changes ()
+{
+	if (bg && midi_track ()) {
+		bg->setup_note_lines ();
+	}
+}
+
+void
 Pianoroll::unset_region ()
 {
 	/* no local tempo map scope, since it depends on the the region */
@@ -2301,6 +2324,7 @@ Pianoroll::replace_region (std::shared_ptr<ARDOUR::Region> region, std::shared_p
 		delete view;
 	}
 	region_view_map.clear ();
+	_active_view = nullptr;
 
 	add_region (region, track);
 	set_region (region);
@@ -2384,6 +2408,7 @@ Pianoroll::set_region (std::shared_ptr<ARDOUR::Region> region)
 
 	(void) bg->update_data_note_range (lowest_note, highest_note);
 	bg->apply_note_range (lowest_note, highest_note, true);
+	update_scale_changes (); /* the range can be the same, but not the scales */
 
 	if (!_active_view || !maybe_set_from_rsu (_active_view->midi_region()->id())) {
 		/* Compute zoom level to show entire source plus some margin if possible */

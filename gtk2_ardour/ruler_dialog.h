@@ -40,6 +40,8 @@ private:
 	Gtk::CheckButton minsec_button;
 	Gtk::CheckButton bbt_button;
 	Gtk::CheckButton tempo_button;
+	Gtk::CheckButton scale_button;
+	Gtk::CheckButton chord_button;
 	Gtk::CheckButton meter_button;
 	Gtk::CheckButton range_button;
 	Gtk::CheckButton mark_button;

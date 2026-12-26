@@ -21,6 +21,8 @@
 
 #include "pbd/compose.h"
 
+#include "ardour/amp.h"
+#include "ardour/chord_player.h"
 #include "ardour/plugin_insert.h"
 #include "ardour/plugin_manager.h"
 #include "ardour/rc_configuration.h"
@@ -274,6 +276,26 @@ PluginCatalog::set_favorite (PluginInfoPtr const& p, bool yn)
 	mgr.save_statuses ();
 }
 
+/** @return the index of the first place of an instrument: 0, or behind the chord players that play it */
+static int
+instrument_index (std::shared_ptr<Route> r)
+{
+	std::shared_ptr<Processor> const instrument = r->the_instrument ();
+	int                              index      = 0;
+	int                              rv         = 0;
+	std::shared_ptr<Processor>       p;
+	/* the index counts what the user sees, see Route::before_processor_for_index () */
+	for (uint32_t i = 0; (p = r->nth_processor (i)) && p != instrument && p != r->amp (); ++i) {
+		if (p->display_to_user ()) {
+			++index;
+			if (std::dynamic_pointer_cast<ChordPlayer> (p)) {
+				rv = index;
+			}
+		}
+	}
+	return rv;
+}
+
 int
 PluginCatalog::add_to_selected (Session& s, PluginInfoPtr const& pip)
 {
@@ -292,7 +314,7 @@ PluginCatalog::add_to_selected (Session& s, PluginInfoPtr const& pip)
 		std::shared_ptr<Processor> processor (new PluginInsert (s, *rt, p));
 		int                        rv;
 		if (pip->is_instrument ()) {
-			rv = rt->add_processor_by_index (processor, 0, &err, Config->get_new_plugins_active ());
+			rv = rt->add_processor_by_index (processor, instrument_index (rt), &err, Config->get_new_plugins_active ());
 		} else {
 			rv = rt->add_processor (processor, PreFader, &err, Config->get_new_plugins_active ());
 		}

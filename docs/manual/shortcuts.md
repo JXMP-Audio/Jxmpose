@@ -134,7 +134,7 @@ are JXMPOSE's own.
 | `Ctrl+A` / `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | select all, copy, cut, paste |
 | `Ctrl+Z` / `Ctrl+Y` | undo / redo |
 
-## Chord row (chord track)
+## Chords (chord editor)
 
 | Key | Action |
 |---|---|

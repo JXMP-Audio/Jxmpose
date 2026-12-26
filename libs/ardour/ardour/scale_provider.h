@@ -34,6 +34,18 @@ namespace ARDOUR {
 
 class MusicalKey;
 
+/** Fits played notes into a key. A note ends as the note it was started as, the key may have changed since. */
+class LIBARDOUR_API NoteConformer {
+  public:
+	NoteConformer ();
+	/** @param msg a note on or note off message (3 bytes)
+	 *  @return the note number to use, -1 if the note is left out */
+	int conform (MusicalKey const *, KeyEnforcementPolicy, uint8_t const * msg);
+
+  private:
+	int8_t _sounds_as[16][128];
+};
+
 class LIBARDOUR_API ScaleProvider : public virtual PBD::Stateful {
    public:
 	ScaleProvider (ScaleProvider* parent);
@@ -41,11 +53,11 @@ class LIBARDOUR_API ScaleProvider : public virtual PBD::Stateful {
 
 	ScaleProvider* parent() const  { return _parent; }
 	virtual MusicalKey const * key() const;
-	virtual MusicalKey const * key_at (Temporal::timepos_t const &) const {
-		/* by default, ignore time since there's only 1 answer */
-		return key();
-	}
-	void set_key (MusicalKey const *);
+	/** the key at a place: the own one everywhere, else that of the parent there (the session's changes with time) */
+	virtual MusicalKey const * key_at (Temporal::timepos_t const &) const;
+	/** the key at the transport position */
+	virtual MusicalKey const * current_key () const;
+	virtual void set_key (MusicalKey const *);
 
 	static void make_property_quarks ();
 

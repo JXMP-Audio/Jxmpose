@@ -46,7 +46,7 @@ libardour_sources = [
         'capturing_processor.cc',
         'chan_count.cc',
         'chan_mapping.cc',
-        'chord_generator.cc',
+        'chord_player.cc',
         'comp.cc',
         'chord_provider.cc',
         'chord_theory.cc',
@@ -225,6 +225,7 @@ libardour_sources = [
         'session_directory.cc',
         'session_events.cc',
         'session_export.cc',
+        'session_harmony.cc',
         'session_handle.cc',
         'session_ltc.cc',
         'session_metadata.cc',
@@ -244,6 +245,7 @@ libardour_sources = [
         'smf_source.cc',
         'sndfile_helpers.cc',
         'sndfileimportable.cc',
+        'song_harmony.cc',
         'sndfilesource.cc',
         'solo_control.cc',
         'solo_isolate_control.cc',
@@ -679,6 +681,9 @@ def build(bld):
             'test/mtdm_test.cc',
             'test/sha1_test.cc',
             'test/session_test.cc',
+            'test/chord_player_test.cc',
+            'test/chord_track_conversion_test.cc',
+            'test/song_harmony_test.cc',
         ]
 
 # Tests that don't work

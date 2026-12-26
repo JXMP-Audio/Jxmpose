@@ -161,6 +161,8 @@ class LIBARDOUR_API MusicalKey : public MusicalMode
    private:
 	float _root;
 	mutable std::vector<int> _midi_notes;
+
+	int set_root_and_notes (XMLNode const &);
 };
 
 } // namespace

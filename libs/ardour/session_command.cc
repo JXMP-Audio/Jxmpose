@@ -30,6 +30,7 @@
 #include "ardour/route.h"
 #include "ardour/session.h"
 #include "ardour/session_playlists.h"
+#include "ardour/song_harmony.h"
 #include "ardour/source.h"
 #include "ardour/tempo.h"
 #include "evoral/Curve.h"
@@ -111,6 +112,9 @@ Session::memento_command_factory(XMLNode *n)
 
     } else if (type_name == "ARDOUR::Locations") {
 	    return new MementoCommand<Locations>(*_locations, before, after);
+
+    } else if (type_name == "ARDOUR::SongHarmony") {
+	    return new MementoCommand<SongHarmony>(*_harmony, before, after);
 
     } else if (type_name == "ARDOUR::Playlist" || type_name == "ARDOUR::AudioPlaylist" || type_name == "ARDOUR::MidiPlaylist") {
 

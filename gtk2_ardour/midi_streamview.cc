@@ -38,6 +38,8 @@
 #include "ardour/operations.h"
 #include "ardour/region_factory.h"
 #include "ardour/session.h"
+#include "ardour/song_harmony.h"
+#include "ardour/session.h"
 #include "ardour/smf_source.h"
 #include "ardour/evoral_types_convert.h"
 
@@ -87,6 +89,8 @@ MidiStreamView::MidiStreamView (MidiTimeAxisView& tv)
 	UIConfiguration::instance().ParameterChanged.connect(sigc::mem_fun(*this, &MidiStreamView::parameter_changed));
 
 	MidiViewBackground::connect_property_changes ();
+
+	Temporal::TempoMap::MapChanged.connect (_tempo_map_connection, invalidator (*this), std::bind (&MidiStreamView::update_scale_changes, this), gui_context ());
 }
 
 MidiStreamView::~MidiStreamView ()
@@ -545,3 +549,36 @@ MidiStreamView::record_layer_check (std::shared_ptr<ARDOUR::Region> r, samplepos
 	check_record_layers (r, t);
 }
 
+std::vector<std::pair<double, MusicalKey const*>>
+MidiStreamView::lines_keys () const
+{
+	std::vector<std::pair<double, MusicalKey const*>> keys;
+	keys.push_back (std::make_pair (0., midi_track ()->key ()));
+
+	Session* s = _trackview.session ();
+	if (s && !midi_track ()->own_scale ()) {
+		for (auto const& c : s->harmony ().scales ()) {
+			if (c.tick > 0) {
+				Temporal::timepos_t const p (Temporal::Beats::ticks (c.tick));
+				keys.push_back (std::make_pair (_trackview.editor ().sample_to_pixel (p.samples ()), s->key_at (p)));
+			}
+		}
+	}
+	return keys;
+}
+
+void
+MidiStreamView::update_scale_changes ()
+{
+	if (_trackview.session () && !_trackview.session ()->harmony ().scales ().empty ()) {
+		setup_note_lines ();
+	}
+}
+
+int
+MidiStreamView::set_samples_per_pixel (double spp)
+{
+	int const rv = StreamView::set_samples_per_pixel (spp);
+	update_scale_changes ();
+	return rv;
+}

@@ -1,32 +1,66 @@
-# The chord track
+# Chords and scale of the song
 
-Write chord progressions without knowing music theory. A chord track holds
-**chords**, not notes: on the timeline you see blocks named C, Am7, G/B, and
-while playing the track turns them into notes for its instrument.
+Write chord progressions without knowing music theory. The chords and the
+scale belong to the **song**, not to a track: they have two rows above the
+tracks, next to *Tempo* and *Time Signature*. A **Chord Player** on a MIDI
+track turns the chords into notes for the instrument after it.
 
-## Add one
+## The two rows
 
-*Track › Add Track, Bus or VCA…* → **Chord Tracks**. It works like a MIDI
-track: put a VST instrument on it, or send its MIDI out to a bus or another
-track. A chord track does not record.
+Right-click the row names to show or hide **Scale** and **Chords**, like the
+other rulers. Positions are in bars and beats: both follow tempo changes.
 
-Draw a region on it with the pencil (`D`), like a MIDI region. Move, copy,
-split, trim and mute chord regions as any other region.
+**Scale** – each entry is a root and a scale, valid until the next one.
+
+- The **+** button adds a change at the playhead, a double-click on empty
+  space adds one there, a double-click on an entry edits it.
+- Drag moves an entry, `Delete` removes it.
+- The chord pads, the key signature of the score and the scale rules of the
+  MIDI tracks follow it. Without an entry the song counts as C major, and the
+  score works out its key signature from the notes.
+- A track with its own scale (*Scale…* in the track's menu) keeps that.
+- *Session Properties › Scale & Tuning* edits the entry at the start.
+
+**Chords** – a block for each chord, C, Am7, G/B.
+
+- The **+** button adds a chord at the playhead, a double-click on empty space
+  adds one there: the first chord of the key, one bar long. The chord editor
+  opens with it. A double-click on a block opens it, too.
+- Drag moves a block, its edges change the length, `Delete` removes it.
+
+Copying, moving, inserting and deleting sections of the song takes the chords
+and scale changes along. So do *Insert Time* and *Remove Time* when they move
+the markers too.
+
+## Hear the chords: the Chord Player
+
+In the mixer, right-click the inserts of any track or bus (not the master) ›
+**New Chord Player**. It goes where you clicked, like a plugin, and you can
+drag, copy, bypass and remove it like one. Its notes are added to the MIDI at
+that place; where there is only audio, it adds a MIDI channel.
+
+It plays the instruments and MIDI effects **after** it, so put it above the
+instrument. With nothing after it that takes MIDI, its notes go to the track's
+MIDI output. A track can have several, for example with different octaves, and
+as many tracks as you like can play the same chords.
+
+Double-click it for its **MIDI channel**, **Velocity** and **Octave**, and for
+**Render Chords to MIDI**.
+
+When no track has one, the chord editor says so and offers to add a MIDI track
+with an instrument and a Chord Player.
 
 ## The chord editor
 
-Double-click a chord region: the **Chord Editor** opens in its own window, or
-in the editor's bottom pane when that is open (*View › Show Editor Properties
-Box*; then a click on the region is enough). On top is the **chord row** of
-the region, under it the chord editor with two tabs; it opens on Chord Pads.
-
-Above the chord row: the **MIDI channel** and the **Velocity** of the notes the
-chord track plays (also used by Render Chords to MIDI). At the top of both tabs: the selected chord in big letters with its notes,
-the **Length** of a written chord (1/1 … 1/8) and **Insert at Playhead**.
+Double-click the **Chords** row. On top are the chords of the whole song, under
+them the chord editor with two tabs; it opens on Chord Pads. At the top of both
+tabs: the selected chord in big letters with its notes, the **Length** of a
+written chord (1/1 … 1/8) and **Insert at Playhead**. The pads are heard
+through the first Chord Player that is not bypassed.
 
 ### Chord Pads
 
-![The chord editor: the chord row, Chord Pads with the coloured bars after C](images/chord-track.png)
+![The chord editor: the chords of the song, Chord Pads below](images/chord-track.png)
 
 Sixteen pads: the lower row with the triads of the key (I, ii, iii …) and two
 colours of the tonic, the upper row with seventh chords. Each pad shows its
@@ -34,7 +68,9 @@ degree.
 
 1. **Pick a key and scale** (e.g. *C* and *Major (Ionian)*). The pads fill
    with the chords of that key; *Fill Pads from Key* puts them back after you
-   changed some. The key is remembered per region.
+   changed some. This is the scale of the song at the selected chord. When the
+   playhead passes a scale change, the pads take the new scale. Changing it
+   here changes the Scale row.
 2. **Hold a pad** to hear it.
 3. **Write it:** double-click the pad (it goes after the last chord), drag it
    into the chord row, or click *Insert at Playhead*.
@@ -61,7 +97,7 @@ degree.
   Click a chord to put it on the selected pad and hear it, drag it onto a pad
   or into the chord row.
 
-## The chord row
+## The chords in the editor
 
 Each chord is a block. Drag blocks to move them, their edges to change the
 length (`Shift`: finer), `Delete` removes, `←`/`→` step through the chords and
@@ -71,10 +107,18 @@ click on the ruler moves the playhead. `Ctrl+Z` undoes.
 
 ## Render Chords to MIDI
 
-Right-click the chord track's name › **Render Chords to MIDI**: a new MIDI
-track appears under it with the same instrument and the chords as plain
-notes, ready to edit note by note. The chord track is muted, so the chords
-do not sound twice.
+In the window of the Chord Player, or right-click the track's name › **Render
+Chords to MIDI**: a new MIDI track appears under it with the same instrument
+and the chords as plain notes, ready to edit note by note. The Chord Player is
+bypassed, so the chords do not sound twice.
+
+## Sessions with chord tracks
+
+Older sessions had chord tracks. When you open one, the chords of its first
+chord track move to the Chords row and the track gets a Chord Player, so it
+sounds as before; further chord tracks get their chords as MIDI notes. The
+session as it was is kept as a snapshot, *… (with chord tracks)*, when you
+save.
 
 ---
 

@@ -47,7 +47,7 @@
 #endif
 #include "ardour/buffer_set.h"
 #include "ardour/debug.h"
-#include "ardour/chord_generator.h"
+#include "ardour/chord_player.h"
 #include "ardour/delivery.h"
 #include "ardour/disk_reader.h"
 #include "ardour/disk_writer.h"
@@ -176,8 +176,8 @@ MidiTrack::can_be_record_safe ()
 bool
 MidiTrack::can_be_record_enabled ()
 {
-	if (_step_editing || chord_generator ()) {
-		return false; /* a chord track holds chords, not recorded notes */
+	if (_step_editing) {
+		return false;
 	}
 
 	return Track::can_be_record_enabled ();
@@ -631,8 +631,10 @@ MidiTrack::content_fingerprint () const
 		}
 	}
 
-	if (_chord_generator) {
-		add (_chord_generator->fingerprint ());
+	for (auto const& cp : chord_players ()) {
+		if (cp->active ()) {
+			add (cp->fingerprint ());
+		}
 	}
 
 	return h;
@@ -663,8 +665,8 @@ void
 MidiTrack::watch_frozen_content ()
 {
 	/* the notes: see DiskReader::MidiRendered */
-	if (_chord_generator) {
-		_chord_generator->Changed.connect_same_thread (_frozen_connections, std::bind (&MidiTrack::check_frozen_content, this));
+	for (auto const& cp : chord_players ()) {
+		cp->Changed.connect_same_thread (_frozen_connections, std::bind (&MidiTrack::check_frozen_content, this));
 	}
 }
 

@@ -5,7 +5,7 @@ edit and mix music in it, with audio (vocals, guitars, drums …) and MIDI
 (virtual instruments). It is built on the [Ardour](https://ardour.org/)
 engine and has its own interface and tools: a flat dark "studio" look, a
 track Inspector, a plugin browser, a loudness meter, a MIDI editor with piano
-roll, drum editor, music notation, a chord track with chord pads, per-note vocal editing and
+roll, drum editor, music notation, song chords and scale with chord pads, per-note vocal editing and
 ten bundled plugins.
 
 If you have never used a DAW, read *Getting started*, *The screen* and
@@ -22,7 +22,7 @@ it.
 6. [Recording](recording.md) — audio, MIDI, metronome, punch in
 7. [Editing in the timeline](editing.md) — tools, cutting, moving, tracks, automation
 8. [The MIDI editor](midi-editor.md) — Key, Drum and Score
-9. [The chord track](chord-track.md) — chord pads, circle of fifths, chords to MIDI
+9. [Chords and scale](chord-track.md) — chord pads, circle of fifths, chords to MIDI
 10. [Edit Notes: correcting a vocal](edit-notes.md)
 11. [Mixing](mixing.md) — mixer, plugins, channel strip, Quick Controls, Freeze, loudness
 12. [Bundled plugins](plugins.md) — the ten JX plugins, control by control
