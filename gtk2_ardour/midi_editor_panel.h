@@ -86,7 +86,7 @@ private:
 	ArdourWidgets::ArdourButton key_button;
 	ArdourWidgets::ArdourButton drum_button;
 	ArdourWidgets::ArdourButton score_button;
-	void load_region_key ();
+	void load_scales ();
 	ArdourWidgets::ArdourButton all_drums_button;
 	ArdourWidgets::ArdourButton drum_notation_button;
 

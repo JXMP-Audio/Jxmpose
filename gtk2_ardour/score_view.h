@@ -35,6 +35,8 @@
 #include "evoral/Note.h"
 #include "temporal/beats.h"
 
+#include "key_signature.h"
+
 namespace ARDOUR {
 	class MidiRegion;
 	class MidiTrack;
@@ -59,7 +61,7 @@ namespace PBD {
  * Notes are quantized to a 16th grid (or a tuplet grid where the MIDI
  * plays triplets, quintuplets or sixteenth triplets) and laid out on a
  * grand staff (treble for middle C and above, bass below), with up to two
- * voices per staff, the key signature of the track (or one guessed from
+ * voices per staff, the key signatures of the song's scales (or guessed from
  * the notes), rests, ties, dots, accidentals, ledger lines, flags and
  * beams. Glyphs come from a
  * SMuFL music font (Leland, bundled under the SIL OFL).
@@ -78,9 +80,9 @@ public:
 	bool percussion () const { return _percussion; }
 	/** the region holds drums: no key signature, even on the grand staff */
 	void set_drum_content (bool);
-	/** the key the user set for the region (bit n = pitch class n of its scale; 0: none):
-	 * the key signature follows it instead of guessing from the notes */
-	void set_key_hint (uint16_t pitch_classes);
+	/** the scales that are set for the song or the track, and where they start (absolute ticks): the key
+	 * signatures follow them. None: they are guessed from the notes */
+	void set_scales (KeySignature::Scales const&);
 
 	/** undo history for edits (the pianoroll's) */
 	void set_history (PBD::HistoryOwner* h) { _history = h; }
@@ -199,6 +201,7 @@ private:
 		double left;        ///< where the staff lines start
 		double x0;          ///< where the first bar starts
 		double stretch;     ///< justification factor for bar widths
+		double courtesy;    ///< room after the last bar for the key change of the next system (0: none)
 	};
 	std::vector<System> _systems;
 	int _layout_width;
@@ -306,7 +309,7 @@ private:
 	int64_t snap_step () const;
 	int64_t snap_time (int64_t ticks_in_bar) const;
 	bool    _drum_content;
-	uint16_t _key_hint;
+	KeySignature::Scales _scales;
 	void    play (NotePtr const&);
 
 	bool    pitch_at (double x, double y, size_t& bar, uint8_t& pitch) const;
@@ -335,6 +338,8 @@ private:
 	double key_width (int fifths) const;
 	/** width of a key change at the start of a bar (cancelling naturals + new key) */
 	double key_change_width (int from, int to) const;
+	/** the same for a bar, 0 if the key does not change there */
+	double key_change_room (size_t bar) const;
 
 	/* chord symbols (from the sounding notes, per beat), dynamics (from
 	 * velocities) and accents; ticks from the first bar */

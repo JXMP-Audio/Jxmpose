@@ -17,6 +17,10 @@ Settings you need less often are in the **⋯** menu at the top right: MIDI
 channel, length and velocity of new notes, which region(s) to edit, note
 colours, zoom focus and *Follow Playhead*. **A** shows automation lanes.
 
+With *Key Enforcement › Show notes-in-scale in MIDI backgrounds* in the track's
+menu, rows outside the scale are darker. When the scale of the song changes
+inside the region, the rows change there, too.
+
 | Do this | How |
 |---|---|
 | Transpose the selected notes | `↑` / `↓` (semitone), `Alt+↑` / `Alt+↓` (octave) |
@@ -47,6 +51,14 @@ the region name as the title, an input bar above and a status bar below.
 Triplets, two voices, key signature, chord symbols, dynamics (pp–ff),
 hairpins, accents and staccato are worked out from the MIDI.
 Drum regions are shown as drum notation.
+
+**Key signature:** when the song has scales, the score follows them, also when
+the scale changes inside the region: a double bar line, naturals for what no
+longer counts, then the new signature. When that falls on a new line, it is
+announced at the end of the line before. A signature changes at a bar line, so
+a scale that starts inside a bar shows from the next bar on. Relative keys such
+as C major and A minor have the same signature. Without a scale the key is
+worked out from the notes.
 
 **Writing notes:** press `N` (note input; a cursor shows where notes go),
 pick a value with `3`–`7` (16th … whole note, `.` dotted, `Ctrl+3`

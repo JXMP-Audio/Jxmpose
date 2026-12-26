@@ -63,8 +63,9 @@ degree.
 
 1. **Pick a key and scale** (e.g. *C* and *Major (Ionian)*). The pads fill
    with the chords of that key; *Fill Pads from Key* puts them back after you
-   changed some. This is the scale of the song at the selected chord: changing
-   it here changes the Scale row.
+   changed some. This is the scale of the song at the selected chord. When the
+   playhead passes a scale change, the pads take the new scale. Changing it
+   here changes the Scale row.
 2. **Hold a pad** to hear it.
 3. **Write it:** double-click the pad (it goes after the last chord), drag it
    into the chord row, or click *Insert at Playhead*.

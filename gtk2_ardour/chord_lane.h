@@ -56,6 +56,9 @@ public:
 	/** start of the selected chord, -1 without one */
 	int64_t selected_tick () const { return _sel >= 0 && is_sel (_sel) ? _blocks[_sel].start : -1; }
 
+	/** a chord was clicked or stepped to, maybe the one that was selected already */
+	sigc::signal<void> ChordPicked;
+
 	/** write a chord at a place (ticks from the start of the song) */
 	void insert_chord (ChordTheory::Chord const&, int64_t tick, int64_t len);
 	/** write a chord at the playhead (snapped to the beat) */

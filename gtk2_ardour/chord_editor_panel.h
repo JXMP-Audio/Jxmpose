@@ -30,13 +30,14 @@
 #include "chord_lane.h"
 #include "chord_pads.h"
 #include "instrument_selector.h"
+#include "key_follower.h"
 
 namespace ARDOUR {
 	class Session;
 }
 
 /** The chord editor: the chords of the song as a row of blocks, below it the chord pads. The key of the pads is
- *  the scale of the song at the selected chord. The pads sound through the first active Chord Player. */
+ *  the scale of the song at the selected chord, or at the playhead once that passes a scale change. The pads sound through the first active Chord Player. */
 class ChordEditorPanel : public Gtk::VBox
 {
 public:
@@ -61,6 +62,12 @@ private:
 
 	int64_t _tick; ///< the place whose key the pads have
 	int64_t _seen_selection;
+
+	KeyFollower _follower;
+	int64_t     playhead_tick () const;
+	int64_t     scale_start (int64_t tick) const; ///< where the scale that counts at a place starts
+	void        reset_follower ();
+	bool        mouse_button_held ();
 
 	Gtk::Label _scale_note; ///< the scale has no pads of its own
 

@@ -46,6 +46,7 @@
 #include "ardour_ui.h"
 #include "gui_object.h"
 #include "gui_thread.h"
+#include "key_signature.h"
 #include "note_player.h"
 #include "score_view.h"
 #include "ui_config.h"
@@ -53,6 +54,7 @@
 #include "pbd/i18n.h"
 
 using namespace ARDOUR;
+using namespace KeySignature;
 using namespace Temporal;
 
 namespace {
@@ -134,35 +136,6 @@ utf8 (uint32_t c)
 		s += (char) (0x80 | (c & 0x3F));
 	}
 	return s;
-}
-
-const int natural_pc[7] = { 0, 2, 4, 5, 7, 9, 11 };
-
-/** alteration of a letter (0 = C .. 6 = B) in a key signature */
-int
-key_alter (int letter, int fifths)
-{
-	static const int sharps[7] = { 3, 0, 4, 1, 5, 2, 6 }; /* F C G D A E B */
-	static const int flats[7]  = { 6, 2, 5, 1, 4, 0, 3 }; /* B E A D G C F */
-	int const n = std::min (7, std::abs (fifths));
-	for (int i = 0; i < n; ++i) {
-		if ((fifths > 0 ? sharps[i] : flats[i]) == letter) {
-			return fifths > 0 ? 1 : -1;
-		}
-	}
-	return 0;
-}
-
-/** pitch class of a major key's scale degree set */
-bool
-in_major (int pc, int fifths)
-{
-	for (int l = 0; l < 7; ++l) {
-		if (((natural_pc[l] + key_alter (l, fifths)) % 12 + 12) % 12 == pc) {
-			return true;
-		}
-	}
-	return false;
 }
 
 /** spelling in a key: diatonic step (octave * 7 + letter) and alteration.
@@ -491,7 +464,6 @@ ScoreView::ScoreView ()
 	, _lasso_y1 (0)
 	, _fifths (0)
 	, _drum_content (false)
-	, _key_hint (0)
 	, _user_marks (false)
 	, _mark_sel (false)
 	, _mark_sel_pin (false)
@@ -535,10 +507,10 @@ ScoreView::set_region (std::shared_ptr<MidiRegion> r)
 }
 
 void
-ScoreView::set_key_hint (uint16_t pcs)
+ScoreView::set_scales (KeySignature::Scales const& s)
 {
-	if (_key_hint != pcs) {
-		_key_hint = pcs;
+	if (_scales != s) {
+		_scales = s;
 		rebuild ();
 	}
 }
@@ -649,7 +621,7 @@ ScoreView::rebuild ()
 		 * the least note time outside its scale; the track's key when the
 		 * notes fit it about as well */
 		_fifths = 0;
-		if (!_percussion && !_drum_content) {
+		if (!_percussion && !_drum_content && _scales.empty ()) {
 			double w[12] = { 0 };
 			double total = 0;
 			for (auto const& n : model->notes ()) {
@@ -673,22 +645,6 @@ ScoreView::rebuild ()
 				}
 			}
 			MusicalKey const* key = _track ? _track->key_at (_region->position ()) : 0;
-			if (_key_hint) {
-				/* the key set for the region (Chord Pads): the major key holding most of its scale
-				 * (C dorian: B flat major, C harmonic minor: E flat major), the fewest accidentals on a tie */
-				int best_in = -1;
-				for (int f = -7; f <= 7; ++f) {
-					int in = 0;
-					for (int pc = 0; pc < 12; ++pc) {
-						in += ((_key_hint >> pc) & 1) && in_major (pc, f);
-					}
-					if (in > best_in || (in == best_in && std::abs (f) < std::abs (_fifths))) {
-						best_in = in;
-						_fifths = f;
-					}
-				}
-				key = 0;
-			}
 			for (int f = -7; key && f <= 7; ++f) {
 				bool same = true;
 				for (int pc = 0; pc < 12; ++pc) {
@@ -707,7 +663,11 @@ ScoreView::rebuild ()
 		 * current key (more than 15% of its note time outside) and fits
 		 * another one at least twice as well starts a new key */
 		_bar_fifths.assign (n_bars, _fifths);
-		if (!_percussion && !_drum_content && !_key_hint && n_bars > 2) { /* a set key holds for the whole region */
+		if (!_percussion && !_drum_content && !_scales.empty ()) {
+			/* the scales that are set, instead of a guess */
+			_bar_fifths = KeySignature::of_bars (_scales, origin, origin + r_start, _bar_len, n_bars, grid / 4);
+			_fifths     = _bar_fifths.front ();
+		} else if (!_percussion && !_drum_content && n_bars > 2) {
 			std::vector<std::array<double, 12>> wb (n_bars);
 			for (auto& a : wb) {
 				a.fill (0);
@@ -991,7 +951,7 @@ ScoreView::rebuild ()
 		bar.onset_x.clear ();
 
 		/* a key change takes room at the bar start */
-		bar.key_x = (b > 0 && fifths_at (b) != fifths_at (b - 1)) ? key_change_width (fifths_at (b - 1), fifths_at (b)) : 0;
+		bar.key_x = key_change_room (b);
 
 		/* spacing: grows with the square root of the duration */
 		double x = bar.key_x;
@@ -1545,6 +1505,12 @@ ScoreView::key_change_width (int from, int to) const
 }
 
 double
+ScoreView::key_change_room (size_t bar) const
+{
+	return (bar > 0 && fifths_at (bar) != fifths_at (bar - 1)) ? key_change_width (fifths_at (bar - 1), fifths_at (bar)) : 0;
+}
+
+double
 ScoreView::system_height () const
 {
 	if (_percussion) {
@@ -1605,6 +1571,18 @@ ScoreView::layout ()
 	double const right_edge  = _page_x + _page_w - _margin;
 	double const top_margin  = _margin * 0.6;
 
+	/* a system starts with its key signature: no room for a key change in its first bar */
+	auto set_key_room = [this] (Bar& bar, double room) {
+		double const d = room - bar.key_x;
+		if (d) {
+			for (auto& ox : bar.onset_x) {
+				ox += d;
+			}
+			bar.width += d;
+			bar.key_x = room;
+		}
+	};
+
 	size_t page = 0;
 	double y    = page_top (0) + top_margin + _title_h;
 	size_t b    = 0;
@@ -1626,13 +1604,25 @@ ScoreView::layout ()
 
 		double w = 0;
 		size_t n = 0;
-		while (b + n < _bars.size () && (n == 0 || s.x0 + w + _bars[b + n].width <= right_edge)) {
+		while (b + n < _bars.size ()) {
+			set_key_room (_bars[b + n], n ? key_change_room (b + n) : 0);
+			if (n && s.x0 + w + _bars[b + n].width > right_edge) {
+				break;
+			}
 			w += _bars[b + n].width;
 			++n;
 		}
+		/* the key changes at the line break: the new signature is announced at the end of this system.
+		 * Without room for it, the last bar goes to the next system */
+		s.courtesy = b + n < _bars.size () ? key_change_room (b + n) : 0;
+		while (n > 1 && s.courtesy > 0 && s.x0 + w + s.courtesy > right_edge) {
+			--n;
+			w -= _bars[b + n].width;
+			s.courtesy = key_change_room (b + n);
+		}
 		s.n_bars = n;
 		bool const last = (b + n >= _bars.size ());
-		double const room = right_edge - s.x0;
+		double const room = right_edge - s.x0 - s.courtesy;
 		s.stretch = (!last && w > 0) ? std::max (1., room / w) : std::min (1.5, std::max (1., room / std::max (1., w)));
 
 		double bx = s.x0;
@@ -1821,13 +1811,23 @@ ScoreView::draw (Cairo::RefPtr<Cairo::Context> cr)
 		double const top0 = staff_y (sys, 0);
 		double const top1 = staff_y (sys, 1);
 
+		/* the key change of the next system, announced after a double bar line */
+		if (sys.courtesy > 0 && !_percussion) {
+			size_t const next = sys.first_bar + sys.n_bars;
+			cr->set_line_width (line_w * 1.2);
+			cr->move_to (x_end - sp * 0.4, top0);
+			cr->line_to (x_end - sp * 0.4, top1 + 4 * sp);
+			cr->stroke ();
+			draw_key (x_end + sp * 0.6, top0, top1, fifths_at (next - 1), fifths_at (next));
+		}
+
 		/* staff lines */
 		cr->set_line_width (line_w);
 		for (int st = 0; st < (_percussion ? 1 : 2); ++st) {
 			double const top = st == 0 ? top0 : top1;
 			for (int l = 0; l < 5; ++l) {
 				cr->move_to (margin, top + l * sp);
-				cr->line_to (x_end, top + l * sp);
+				cr->line_to (x_end + sys.courtesy, top + l * sp);
 			}
 		}
 		cr->stroke ();

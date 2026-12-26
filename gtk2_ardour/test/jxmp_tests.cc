@@ -18,7 +18,8 @@
 
 /* Tests of the GUI-free logic of JXMPOSE's own editors: the Chord Pads' music theory (chord_theory.cc) and
  * Edit Notes (note_edit.cc: glides, rendering, the analysis cache) and
- * finding the hits of a sound (jxmp_hits.h). No test framework is needed: every
+ * finding the hits of a sound (jxmp_hits.h), and when the chord editor takes the key
+ * at the playhead (key_follower.h), and the key signatures of the score (key_signature.h). No test framework is needed: every
  * failed CHECK is printed and the exit status is the number of failures.
  *
  * Run: gtk2_ardour/jxmp-tests (after ./waf) */
@@ -33,6 +34,8 @@
 #include <glib/gstdio.h>
 
 #include "ardour/chord_theory.h"
+#include "key_follower.h"
+#include "key_signature.h"
 #include "note_edit.h"
 #include "vocal_align.h"
 
@@ -548,6 +551,89 @@ test_quiet_notes ()
 	CHECK (have[0].start == 0 && have[1].start == 100 && have[2].start == 200 && have[3].shift == 2 && have[4].start == 600);
 }
 
+/* the chord editor: the scale changes at 0, 1000 and 2000 */
+static void
+test_key_follower ()
+{
+	KeyFollower f;
+
+	/* opened on a chord elsewhere: a playhead at rest does not take its key away */
+	f.reset (500, 0, false);
+	CHECK (!f.update (500, 0, false));
+
+	/* playback starts, runs, and passes a scale change */
+	CHECK (f.update (510, 0, true));
+	CHECK (!f.update (900, 0, true));
+	CHECK (f.update (1000, 1000, true));
+	CHECK (!f.update (1100, 1000, true));
+
+	/* a loop goes back */
+	CHECK (f.update (100, 0, true));
+
+	/* moved while stopped */
+	f.reset (100, 0, false);
+	CHECK (f.update (2500, 2000, false));
+	CHECK (!f.update (2500, 2000, false));
+	CHECK (f.update (2600, 2000, false));
+
+	/* a scale change edited around a playhead at rest */
+	CHECK (!f.update (2600, 2550, false));
+
+	/* opened during playback */
+	f.reset (100, 0, true);
+	CHECK (!f.update (200, 0, true));
+	CHECK (f.update (1200, 1000, true));
+}
+
+static uint16_t
+scale_pcs (int root, std::vector<int> const& steps)
+{
+	uint16_t m = 0;
+	for (int s : steps) {
+		m |= 1 << ((root + s) % 12);
+	}
+	return m;
+}
+
+static void
+test_key_signatures ()
+{
+	using namespace KeySignature;
+	vector<int> const major    = { 0, 2, 4, 5, 7, 9, 11 };
+	vector<int> const minor    = { 0, 2, 3, 5, 7, 8, 10 };
+	vector<int> const harmonic = { 0, 2, 3, 5, 7, 8, 11 };
+	vector<int> const dorian   = { 0, 2, 3, 5, 7, 9, 10 };
+
+	CHECK (of_scale (scale_pcs (0, major)) == 0);
+	CHECK (of_scale (scale_pcs (2, major)) == 2);
+	CHECK (of_scale (scale_pcs (3, major)) == -3);
+	CHECK (of_scale (scale_pcs (9, minor)) == 0);
+	CHECK (of_scale (scale_pcs (0, harmonic)) == -3);
+	CHECK (of_scale (scale_pcs (0, dorian)) == -2);
+	CHECK (of_scale (scale_pcs (6, major), 5) == 6);
+	CHECK (of_scale (scale_pcs (6, major), -5) == -6);
+
+	int64_t const  bar = 7680;
+	uint16_t const C = scale_pcs (0, major), D = scale_pcs (2, major), Eb = scale_pcs (3, major);
+	typedef vector<int> V;
+
+	/* none set */
+	CHECK (of_bars ({}, 0, 0, bar, 4, 120).empty ());
+	/* one for the whole song */
+	CHECK (of_bars ({ { 0, D } }, bar * 3, bar * 3, bar, 3, 120) == V ({ 2, 2, 2 }));
+	/* inside the region, and back */
+	CHECK (of_bars ({ { -1, C }, { bar * 2, D }, { bar * 3, Eb } }, 0, 0, bar, 5, 120) == V ({ 0, 0, 2, -3, -3 }));
+	/* a region later in the song */
+	CHECK (of_bars ({ { -1, C }, { bar * 11, D } }, bar * 10, bar * 10, bar, 3, 120) == V ({ 0, 2, 2 }));
+	/* in the middle of a bar: from the next one on; a hair after the bar line: on it */
+	CHECK (of_bars ({ { -1, C }, { bar + bar / 2, D } }, 0, 0, bar, 4, 120) == V ({ 0, 0, 2, 2 }));
+	CHECK (of_bars ({ { -1, C }, { bar + 3, D } }, 0, 0, bar, 3, 120) == V ({ 0, 2, 2 }));
+	/* the region starts inside a bar, after the change */
+	CHECK (of_bars ({ { -1, C }, { bar / 4, D } }, 0, bar / 2, bar, 2, 120) == V ({ 2, 2 }));
+	/* two changes in a bar: the later one */
+	CHECK (of_bars ({ { -1, C }, { bar / 4, D }, { bar / 2, Eb } }, 0, 0, bar, 2, 120) == V ({ 0, -3 }));
+}
+
 int
 main ()
 {
@@ -560,6 +646,8 @@ main ()
 	test_analysis_cache ();
 	test_hits ();
 	test_align ();
+	test_key_follower ();
+	test_key_signatures ();
 	test_quiet_notes ();
 	printf ("%d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;

@@ -531,6 +531,7 @@ ChordLane::on_button_press_event (GdkEventButton* ev)
 		_drag_delta = 0;
 		_dragged    = false;
 		_pads.play_notes (_blocks[b].pitches);
+		ChordPicked ();
 	}
 	queue_draw ();
 	return true;
@@ -700,6 +701,7 @@ ChordLane::handle_key (GdkEventKey* ev)
 		select_only (i);
 		scroll_to (_blocks[i].start);
 		_pads.play_notes (_blocks[i].pitches);
+		ChordPicked ();
 		Glib::signal_timeout ().connect_once ([this] () { _pads.silence (); }, 500);
 	} else if (key == GDK_KEY_Escape && !_selection.empty ()) {
 		_selection.clear ();

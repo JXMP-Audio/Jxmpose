@@ -74,6 +74,7 @@ ChordEditorPanel::ChordEditorPanel ()
 	_pads.InsertRequested.connect (sigc::mem_fun (*this, &ChordEditorPanel::insert_at_playhead));
 	_pads.AppendRequested.connect ([this] (int pad) { _lane.append_chord (ChordPads::pad (pad), _pads.length ().to_ticks ()); });
 	_pads.KeyChanged.connect (sigc::mem_fun (*this, &ChordEditorPanel::key_changed));
+	_lane.ChordPicked.connect ([this] () { _seen_selection = -1; }); /* also when it was selected already */
 
 	pack_start (_no_player, false, false);
 	pack_start (_lane, false, false);
@@ -102,6 +103,7 @@ ChordEditorPanel::set_session (Session* s)
 		_session->harmony ().ScalesChanged.connect (_connections, invalidator (*this), std::bind (&ChordEditorPanel::show_key, this), gui_context ());
 		_timer = Glib::signal_timeout ().connect (sigc::mem_fun (*this, &ChordEditorPanel::idle_update), 100);
 		find_player ();
+		reset_follower ();
 		show_key ();
 	}
 }
@@ -112,14 +114,63 @@ ChordEditorPanel::show_tick (int64_t t)
 	_tick = t;
 	_lane.show_tick (t);
 	_seen_selection = _lane.selected_tick ();
+	reset_follower ();
 	find_player ();
 	show_key ();
 }
 
-/** follow the selected chord, and the tracks and inserts that come and go */
+int64_t
+ChordEditorPanel::playhead_tick () const
+{
+	return Temporal::timepos_t (_session->audible_sample ()).beats ().to_ticks ();
+}
+
+int64_t
+ChordEditorPanel::scale_start (int64_t tick) const
+{
+	int64_t at = 0;
+	for (auto const& s : _session->harmony ().scales ()) {
+		if (s.tick <= tick) {
+			at = s.tick;
+		}
+	}
+	return at;
+}
+
+void
+ChordEditorPanel::reset_follower ()
+{
+	if (_session) {
+		const int64_t ph = playhead_tick ();
+		_follower.reset (ph, scale_start (ph), _session->transport_rolling ());
+	}
+}
+
+bool
+ChordEditorPanel::mouse_button_held ()
+{
+	Glib::RefPtr<Gdk::Window> w = get_window ();
+	if (!w) {
+		return false;
+	}
+	int               x, y;
+	Gdk::ModifierType mask;
+	w->get_pointer (x, y, mask);
+	return mask & (Gdk::BUTTON1_MASK | Gdk::BUTTON2_MASK | Gdk::BUTTON3_MASK);
+}
+
+/** follow the playhead, the selected chord, and the tracks and inserts that come and go */
 bool
 ChordEditorPanel::idle_update ()
 {
+	/* not while a pad is held or dragged: it must not become another chord on the way */
+	if (_session && !mouse_button_held ()) {
+		const int64_t ph = playhead_tick ();
+		if (_follower.update (ph, scale_start (ph), _session->transport_rolling ())) {
+			_tick = ph;
+			show_key ();
+		}
+	}
 	const int64_t t = _lane.selected_tick ();
 	if (t != _seen_selection) {
 		_seen_selection = t;
@@ -192,19 +243,14 @@ ChordEditorPanel::insert_at_playhead (int pad)
 	_lane.insert_at_playhead (ChordPads::pad (pad), _pads.length ().to_ticks ());
 }
 
-/** the key was picked on the pads: it changes the scale that counts at the selected chord */
+/** the key was picked on the pads: it changes the scale they show, at the selected chord or the playhead */
 void
 ChordEditorPanel::key_changed ()
 {
 	if (!_session) {
 		return;
 	}
-	int64_t at = 0;
-	for (auto const& s : _session->harmony ().scales ()) {
-		if (s.tick <= _tick) {
-			at = s.tick;
-		}
-	}
+	const int64_t    at = scale_start (_tick);
 	MusicalKey const k (SongHarmony::key_of_pads (_pads.key_root (), _pads.key_scale ()));
 	_session->edit_harmony (_("change scale"), [&] (SongHarmony& h) { h.set_scale_at (at, k); });
 	show_key ();

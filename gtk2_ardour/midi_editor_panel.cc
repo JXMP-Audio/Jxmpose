@@ -443,21 +443,33 @@ MidiEditorPanel::set_show_source (bool yn)
 	_pianoroll->set_show_source (yn);
 }
 
-/* the scale of the song (or the one of the track) gives the score its key signature; with none set the score
+/* the scales of the song (or the one of the track) give the score its key signatures; with none set the score
  * finds the key from the notes */
 void
-MidiEditorPanel::load_region_key ()
+MidiEditorPanel::load_scales ()
 {
-	uint16_t m = 0;
-	if (_region && _track && (_track->own_scale () || _region->session ().harmony ().has_scales ())) {
-		MusicalKey const* k = _track->key_at (_region->position ());
+	KeySignature::Scales s;
+	auto add = [&s] (int64_t tick, MusicalKey const& k) {
+		uint16_t m = 0;
 		for (int pc = 0; pc < 12; ++pc) {
-			if (k->in_key (60 + pc)) {
+			if (k.in_key (60 + pc)) {
 				m |= 1 << pc;
 			}
 		}
+		s.push_back (std::make_pair (tick, m));
+	};
+	if (_region && _track) {
+		SongHarmony const& h (_region->session ().harmony ());
+		if (_track->own_scale ()) {
+			add (0, *_track->key ());
+		} else if (h.has_scales ()) {
+			add (-1, *h.key_at (-1)); /* before the first change */
+			for (auto const& c : h.scales ()) {
+				add (c.tick, *c.key);
+			}
+		}
 	}
-	score_view.set_key_hint (m);
+	score_view.set_scales (s);
 }
 
 void
@@ -477,18 +489,11 @@ MidiEditorPanel::set_region (std::shared_ptr<MidiTrack> track, std::shared_ptr<M
 	if (_track) {
 		_track->PropertyChanged.connect (_key_connections, invalidator (*this), [this] (PBD::PropertyChange const& c) {
 			if (c.contains (ARDOUR::Properties::musical_mode)) {
-				load_region_key ();
+				load_scales ();
 			}
 		}, gui_context ());
 	}
-	if (_region) {
-		_region->PropertyChanged.connect (_key_connections, invalidator (*this), [this] (PBD::PropertyChange const& c) {
-			if (c.contains (ARDOUR::Properties::length)) { /* sent for moves, too */
-				load_region_key ();
-			}
-		}, gui_context ());
-	}
-	load_region_key ();
+	load_scales ();
 	score_view.set_track (track);
 	if (_mode == ScoreEditor) {
 		score_view.set_region (region);
@@ -505,7 +510,7 @@ MidiEditorPanel::replace_region (std::shared_ptr<MidiTrack> track, std::shared_p
 {
 	_pianoroll->replace_region (region, track);
 	_region = region;
-	load_region_key ();
+	load_scales ();
 	if (_mode == ScoreEditor) {
 		score_view.set_region (region);
 	}

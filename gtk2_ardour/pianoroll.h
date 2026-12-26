@@ -328,6 +328,8 @@ class Pianoroll : public CueEditor, public SlipDraggable
 	void trigger_prop_change (PBD::PropertyChange const &);
 
 	void unset_region ();
+	void region_prop_change (PBD::PropertyChange const & what_changed);
+	void update_scale_changes ();
 	void unset_trigger ();
 
 	void bindings_changed ();

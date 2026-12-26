@@ -23,6 +23,9 @@
 #include "ardour/smf_source.h"
 #include "ardour/midi_region.h"
 #include "ardour/midi_track.h"
+#include "ardour/scale.h"
+#include "ardour/session.h"
+#include "ardour/song_harmony.h"
 
 #include "midi_view.h"
 #include "pianoroll.h"
@@ -105,13 +108,32 @@ PianorollMidiBackground::midi_track() const
 	return pianoroll.midi_track();
 }
 
-/** the scale of the song can change: the one where the edited region starts */
+/** The scale of the song can change inside the edited region. The editor starts with the source of the region,
+ * and so do the lines. */
 std::vector<std::pair<double, ARDOUR::MusicalKey const*>>
 PianorollMidiBackground::lines_keys () const
 {
 	MidiView const* v = pianoroll.midi_view ();
-	if (v && v->midi_region ()) {
-		return { { 0., midi_track ()->key_at (v->midi_region ()->position ()) } };
+	if (!v || !v->midi_region ()) {
+		return { { 0., midi_track ()->key () } };
 	}
-	return { { 0., midi_track ()->key () } };
+
+	std::shared_ptr<ARDOUR::MidiRegion> r (v->midi_region ());
+	if (midi_track ()->own_scale () || !r->playlist ()) {
+		/* one scale, or a clip that has no place in the song */
+		return { { 0., midi_track ()->key_at (r->position ()) } };
+	}
+
+	std::vector<std::pair<double, ARDOUR::MusicalKey const*>> keys;
+	int64_t const start = r->source_beats_to_absolute_beats (Temporal::Beats ()).to_ticks ();
+	keys.push_back (std::make_pair (0., r->session ().harmony ().key_at (start)));
+
+	EC_LOCAL_TEMPO_SCOPE_ARG (pianoroll);
+	for (auto const& c : r->session ().harmony ().scales ()) {
+		if (c.tick > start) {
+			Temporal::timepos_t const p (Temporal::Beats::ticks (c.tick - start));
+			keys.push_back (std::make_pair (pianoroll.sample_to_pixel (p.samples ()), r->session ().harmony ().key_at (c.tick)));
+		}
+	}
+	return keys;
 }
