@@ -54,7 +54,6 @@ namespace ARDOUR {
 	class Plugin;
 }
 
-class PluginSelector;
 class IOSelector;
 
 class RouteParams_UI : public ArdourWindow, public PBD::ScopedConnectionList
@@ -65,7 +64,6 @@ public:
 
 	void set_session (ARDOUR::Session*);
 	void session_going_away ();
-	PluginSelector* plugin_selector();
 
 private:
 	Gtk::VBox                list_vpacker;

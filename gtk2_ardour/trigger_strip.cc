@@ -37,7 +37,6 @@
 #include "gui_thread.h"
 #include "meter_patterns.h"
 #include "mixer_ui.h"
-#include "plugin_selector.h"
 #include "plugin_ui.h"
 #include "public_editor.h"
 #include "trigger_master.h"
@@ -66,7 +65,7 @@ TriggerStrip::TriggerStrip (Session* s, std::shared_ptr<ARDOUR::Route> rt)
 	, _tmaster_widget (-1, 16)
 	, input_button (true)
 	, output_button (false)
-	, _processor_box (s, std::bind (&TriggerStrip::plugin_selector, this), _pb_selection, 0)
+	, _processor_box (s, _pb_selection, 0)
 	, _trigger_display (*this, -1., TriggerBox::default_triggers_per_box * 16.)
 	, _panners (s)
 	, _level_meter (s)
@@ -524,12 +523,6 @@ TriggerStrip::update_sensitivity ()
 		_playlist_button.set_sensitive (false);
 	}
 #endif
-}
-
-PluginSelector*
-TriggerStrip::plugin_selector ()
-{
-	return Mixer_UI::instance ()->plugin_selector ();
 }
 
 void

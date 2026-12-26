@@ -65,6 +65,7 @@
 #include "ardour/luascripting.h"
 #include "ardour/meter.h"
 #include "ardour/panner_shell.h"
+#include "ardour/midi_track.h"
 #include "ardour/plugin_insert.h"
 #include "ardour/pannable.h"
 #include "ardour/port_insert.h"
@@ -92,7 +93,7 @@
 #include "mixer_ui.h"
 #include "mixer_strip.h"
 #include "plugin_pin_dialog.h"
-#include "plugin_selector.h"
+#include "plugin_picker.h"
 #include "plugin_ui.h"
 #include "port_insert_ui.h"
 #include "channel_strip.h"
@@ -1941,7 +1942,6 @@ static std::list<Gtk::TargetEntry> drop_targets()
 {
 	std::list<Gtk::TargetEntry> tmp;
 	tmp.push_back (Gtk::TargetEntry ("x-ardour/processor", Gtk::TARGET_SAME_APP)); // from processor-box to processor-box
-	tmp.push_back (Gtk::TargetEntry ("x-ardour/plugin.info", Gtk::TARGET_SAME_APP)); // from plugin-manager
 	tmp.push_back (Gtk::TargetEntry ("x-ardour/plugin.favorite", Gtk::TARGET_SAME_APP)); // from sidebar
 	tmp.push_back (Gtk::TargetEntry ("x-ardour/route.template", Gtk::TARGET_SAME_APP)); // from sidebar
 	return tmp;
@@ -1962,12 +1962,10 @@ static std::list<Gtk::TargetEntry> drag_targets_noplugin()
 	return tmp;
 }
 
-ProcessorBox::ProcessorBox (ARDOUR::Session* sess, std::function<PluginSelector*()> get_plugin_selector,
-			    ProcessorSelection& psel, MixerStrip* parent, bool owner_is_mixer)
+ProcessorBox::ProcessorBox (ARDOUR::Session* sess, ProcessorSelection& psel, MixerStrip* parent, bool owner_is_mixer)
 	: _parent_strip (parent)
 	, _owner_is_mixer (owner_is_mixer)
 	, ab_direction (true)
-	, _get_plugin_selector (get_plugin_selector)
 	, _placement (-1)
 	, _p_selection(psel)
 	, processor_display (drop_targets())
@@ -2134,29 +2132,6 @@ ProcessorBox::_drop_plugin_preset (Gtk::SelectionData const &data, Route::Proces
 }
 
 void
-ProcessorBox::_drop_plugin (Gtk::SelectionData const &data, Route::ProcessorList &pl)
-{
-		const void * d = data.get_data();
-		const Gtkmm2ext::DnDTreeView<ARDOUR::PluginInfoPtr>* tv = reinterpret_cast<const Gtkmm2ext::DnDTreeView<ARDOUR::PluginInfoPtr>*>(d);
-		PluginInfoList nfos;
-
-		TreeView* source;
-		tv->get_object_drag_data (nfos, &source);
-
-		for (list<PluginInfoPtr>::const_iterator i = nfos.begin(); i != nfos.end(); ++i) {
-			PluginPtr p = (*i)->load (*_session);
-			if (!p) {
-				continue;
-			}
-			std::shared_ptr<Processor> processor (new PluginInsert (*_session, *_route, p));
-			if (Config->get_new_plugins_active ()) {
-				processor->enable (true);
-			}
-			pl.push_back (processor);
-		}
-}
-
-void
 ProcessorBox::_drop_strip_template (Gtk::SelectionData const &data)
 {
 	std::string path = data.get_data_as_string ();
@@ -2183,10 +2158,7 @@ ProcessorBox::plugin_drop (Gtk::SelectionData const &data, ProcessorEntry* posit
 	std::shared_ptr<Processor> p = find_drop_position (position);
 	Route::ProcessorList pl;
 
-	if (data.get_target() == "x-ardour/plugin.info") {
-		_drop_plugin (data, pl);
-	}
-	else if (data.get_target() == "x-ardour/plugin.favorite") {
+	if (data.get_target() == "x-ardour/plugin.favorite") {
 		_drop_plugin_preset (data, pl);
 	}
 	else if (data.get_target() == "x-ardour/route.template") {
@@ -2429,14 +2401,6 @@ ProcessorBox::show_processor_menu (int arg)
 	if (processor_menu == 0) {
 		processor_menu = build_processor_menu ();
 		processor_menu->signal_unmap().connect (sigc::mem_fun (*this, &ProcessorBox::processor_menu_unmapped));
-	}
-
-	/* Sort out the plugin submenu */
-
-	Gtk::MenuItem* plugin_menu_item = dynamic_cast<Gtk::MenuItem*>(ActionManager::get_widget("/ProcessorMenu/newplugin"));
-
-	if (plugin_menu_item) {
-		plugin_menu_item->set_submenu (*_get_plugin_selector()->plugin_menu());
 	}
 
 	/* And the aux submenu */
@@ -2790,8 +2754,7 @@ ProcessorBox::processor_button_press_event (GdkEventButton *ev, ProcessorEntry* 
 
 	} else if (!processor && ev->button == 1 && ev->type == GDK_2BUTTON_PRESS) {
 
-		choose_plugin ();
-		_get_plugin_selector()->show_manager ();
+		add_plugin_before_fader ();
 	}
 
 	return ret;
@@ -2850,9 +2813,40 @@ ProcessorBox::deselect_all_processors ()
 }
 
 void
-ProcessorBox::choose_plugin ()
+ProcessorBox::choose_plugin (bool before_fader)
 {
-	_get_plugin_selector()->set_interested_object (*this);
+	if (!_session || !_route || _route->is_surround_master ()) {
+		return;
+	}
+	/* a MIDI track without an instrument needs that first */
+	std::shared_ptr<MidiTrack> mt   = std::dynamic_pointer_cast<MidiTrack> (_route);
+	PluginCatalog::Kind const  kind = (mt && !_route->the_instrument ()) ? PluginCatalog::Instruments : PluginCatalog::Effects;
+
+	PluginPicker::add_plugin (*_session, *this, kind, string_compose (before_fader ? _("Adds to \"%1\", before the fader") : _("Adds to \"%1\""), _route->name ()), sigc::mem_fun (*this, &ProcessorBox::use_plugins));
+}
+
+void
+ProcessorBox::add_plugin_before_fader ()
+{
+	if (!_route) {
+		return;
+	}
+	/* the index counts what the user sees, see Route::before_processor_for_index () */
+	_placement = 0;
+	for (uint32_t i = 0;; ++i) {
+		std::shared_ptr<Processor> p = _route->nth_processor (i);
+		if (!p) {
+			_placement = -1;
+			break;
+		}
+		if (p == _route->amp ()) {
+			break;
+		}
+		if (p->display_to_user ()) {
+			++_placement;
+		}
+	}
+	choose_plugin (_placement >= 0);
 }
 
 /** @return true if an error occurred, otherwise false */
@@ -4341,7 +4335,7 @@ ProcessorBox::register_actions ()
 	Glib::RefPtr<Action> act;
 
 	/* new stuff */
-	ActionManager::register_action (processor_box_actions, X_("newplugin"), _("New Plugin"),
+	ActionManager::register_action (processor_box_actions, X_("newplugin"), _("Add Plugin..."),
 			sigc::ptr_fun (ProcessorBox::rb_choose_plugin));
 
 	act = ActionManager::register_action (processor_box_actions, X_("newinsert"), _("New Insert"),

@@ -46,7 +46,6 @@
 #include "mixer_ui.h"
 #include "mixer_strip.h"
 #include "port_insert_ui.h"
-#include "plugin_selector.h"
 #include "plugin_ui.h"
 #include "return_ui.h"
 #include "route_params_ui.h"
@@ -221,11 +220,6 @@ RouteParams_UI::map_frozen()
 	}
 }
 
-PluginSelector*
-RouteParams_UI::plugin_selector() {
-	return Mixer_UI::instance()->plugin_selector ();
-}
-
 void
 RouteParams_UI::setup_processor_boxes()
 {
@@ -235,7 +229,7 @@ RouteParams_UI::setup_processor_boxes()
 		cleanup_processor_boxes();
 
 		// construct new redirect boxes
-		insert_box = new ProcessorBox (_session, std::bind (&RouteParams_UI::plugin_selector, this), _p_selection, 0);
+		insert_box = new ProcessorBox (_session, _p_selection, 0);
 		insert_box->set_route (_route);
 
 		std::shared_ptr<Track> at = std::dynamic_pointer_cast<Track>(_route);

@@ -51,7 +51,7 @@
 #include "main_clock.h"
 #include "mixer_ui.h"
 #include "new_plugin_preset_dialog.h"
-#include "plugin_selector.h"
+#include "plugin_picker.h"
 #include "plugin_window_proxy.h"
 #include "public_editor.h"
 #include "region_editor.h"
@@ -577,7 +577,6 @@ drop_targets ()
 {
 	std::list<Gtk::TargetEntry> tmp;
 	tmp.push_back (Gtk::TargetEntry ("x-ardour/region-fx", Gtk::TARGET_SAME_APP));       // re-order
-	tmp.push_back (Gtk::TargetEntry ("x-ardour/plugin.info", Gtk::TARGET_SAME_APP));     // from plugin-manager
 	tmp.push_back (Gtk::TargetEntry ("x-ardour/plugin.favorite", Gtk::TARGET_SAME_APP)); // from sidebar
 	return tmp;
 }
@@ -655,6 +654,12 @@ RegionEditor::RegionFxBox::RegionFxBox (std::shared_ptr<ARDOUR::Region> r)
 	redisplay_plugins ();
 }
 
+void
+RegionEditor::RegionFxBox::choose_plugin ()
+{
+	PluginPicker::add_plugin (_region->session (), *this, PluginCatalog::Effects, string_compose (_("Adds to the region \"%1\""), _region->name ()), sigc::mem_fun (*this, &RegionFxBox::use_plugins));
+}
+
 bool
 RegionEditor::RegionFxBox::use_plugins (SelectedPlugins const& plugins)
 {
@@ -718,15 +723,10 @@ RegionEditor::RegionFxBox::fxe_button_press_event (GdkEventButton* ev, RegionFxE
 		if (Keyboard::is_context_menu_event (ev)) {
 			using namespace Gtk::Menu_Helpers;
 
-			PluginSelector* ps = Mixer_UI::instance ()->plugin_selector ();
-			ps->set_interested_object (*this);
-
 			Gtk::Menu* m     = ARDOUR_UI_UTILS::shared_popup_menu ();
 			MenuList&  items = m->items ();
 
-			items.push_back (MenuElem (_("New Plugin")));
-			Gtk::MenuItem& npm = items.back ();
-			npm.set_submenu (*ps->plugin_menu ());
+			items.push_back (MenuElem (_("Add Plugin..."), sigc::mem_fun (*this, &RegionFxBox::choose_plugin)));
 
 			std::shared_ptr<Plugin> plugin = child->region_fx_plugin ()->plugin ();
 
@@ -779,7 +779,7 @@ RegionEditor::RegionFxBox::fxe_button_press_event (GdkEventButton* ev, RegionFxE
 
 			items.push_back (MenuElem (_("Delete"), sigc::bind (sigc::mem_fun (*this, &RegionFxBox::queue_delete_region_fx), wfx)));
 
-			m->signal_unmap ().connect ([this, &npm] () { npm.remove_submenu (); _display.remove_placeholder (); });
+			m->signal_unmap ().connect ([this] () { _display.remove_placeholder (); });
 			m->popup (ev->button, ev->time);
 
 			int x, y;
@@ -790,28 +790,9 @@ RegionEditor::RegionFxBox::fxe_button_press_event (GdkEventButton* ev, RegionFxE
 		return false;
 	}
 
-	if (Keyboard::is_context_menu_event (ev)) {
+	if (Keyboard::is_context_menu_event (ev) || (ev->button == 1 && ev->type == GDK_2BUTTON_PRESS)) {
 		_placement = -1;
-		using namespace Gtk::Menu_Helpers;
-
-		PluginSelector* ps = Mixer_UI::instance ()->plugin_selector ();
-		ps->set_interested_object (*this);
-
-		Gtk::Menu* m     = ARDOUR_UI_UTILS::shared_popup_menu ();
-		MenuList&  items = m->items ();
-
-		items.push_back (MenuElem (_("New Plugin")));
-		Gtk::MenuItem& npm = items.back ();
-		npm.set_submenu (*ps->plugin_menu ());
-
-		m->signal_unmap ().connect ([&npm] () { npm.remove_submenu (); });
-		m->popup (ev->button, ev->time);
-		return true;
-	} else if (ev->button == 1 && ev->type == GDK_2BUTTON_PRESS) {
-		_placement         = -1;
-		PluginSelector* ps = Mixer_UI::instance ()->plugin_selector ();
-		ps->set_interested_object (*this);
-		ps->show_manager ();
+		choose_plugin ();
 		return true;
 	}
 
@@ -962,19 +943,7 @@ RegionEditor::RegionFxBox::plugin_drop (Gtk::SelectionData const& data, RegionFx
 {
 	uint32_t                        errors = 0;
 	std::shared_ptr<RegionFxPlugin> at     = find_drop_position (pos);
-	if (data.get_target () == "x-ardour/plugin.info") {
-		const void*                                          d  = data.get_data ();
-		const Gtkmm2ext::DnDTreeView<ARDOUR::PluginInfoPtr>* tv = reinterpret_cast<const Gtkmm2ext::DnDTreeView<ARDOUR::PluginInfoPtr>*> (d);
-		PluginInfoList                                       nfos;
-		Gtk::TreeView*                                       source;
-		tv->get_object_drag_data (nfos, &source);
-		for (auto const& i : nfos) {
-			PluginPtr p = (i)->load (_region->session ());
-			if (!_region->add_plugin (std::shared_ptr<RegionFxPlugin> (new RegionFxPlugin (_region->session (), _region->time_domain (), p)), at)) {
-				++errors;
-			}
-		}
-	} else if (data.get_target () == "x-ardour/plugin.favorite") {
+	if (data.get_target () == "x-ardour/plugin.favorite") {
 		const void*                                            d  = data.get_data ();
 		const Gtkmm2ext::DnDTreeView<ARDOUR::PluginPresetPtr>* tv = reinterpret_cast<const Gtkmm2ext::DnDTreeView<ARDOUR::PluginPresetPtr>*> (d);
 

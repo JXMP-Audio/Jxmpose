@@ -18,7 +18,7 @@
 
 /* Tests of the GUI-free logic of JXMPOSE's own editors: the Chord Pads' music theory (chord_theory.cc) and
  * Edit Notes (note_edit.cc: glides, rendering, the analysis cache) and
- * finding the hits of a sound (jxmp_hits.h). No test framework is needed: every
+ * finding the hits of a sound (jxmp_hits.h) and the search of the plugin lists (search_words.h). No test framework is needed: every
  * failed CHECK is printed and the exit status is the number of failures.
  *
  * Run: gtk2_ardour/jxmp-tests (after ./waf) */
@@ -34,6 +34,7 @@
 
 #include "ardour/chord_theory.h"
 #include "note_edit.h"
+#include "search_words.h"
 #include "vocal_align.h"
 
 #include "../libs/plugins/jxmp.lv2/jxmp_hits.h"
@@ -629,6 +630,17 @@ test_analysis ()
 	CHECK (NoteEdit::glides (ns, 48000).empty ());
 }
 
+static void
+test_search_words ()
+{
+	CHECK (search_words_match ("ACE EQ Ardour", ""));
+	CHECK (search_words_match ("ACE EQ Ardour", "  "));
+	CHECK (search_words_match ("ACE EQ Ardour", "ardour ace"));
+	CHECK (!search_words_match ("ACE EQ Ardour", "ace comp"));
+	CHECK (search_words_match ("JX-TUN Tuner", "jx-t"));
+	CHECK (search_words_match (u8"\u017Dlu\u0165 K\u016F\u0148", u8"\u017ELU\u0164"));
+}
+
 int
 main ()
 {
@@ -643,6 +655,7 @@ main ()
 	test_hits ();
 	test_align ();
 	test_quiet_notes ();
+	test_search_words ();
 	printf ("%d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

@@ -111,7 +111,7 @@ MonitorSection::MonitorSection ()
 
 	channel_size_group = SizeGroup::create (SIZE_GROUP_HORIZONTAL);
 
-	insert_box = new ProcessorBox (0, std::bind (&MonitorSection::plugin_selector, this), _rr_selection, 0);
+	insert_box = new ProcessorBox (0, _rr_selection, 0);
 	insert_box->set_no_show_all ();
 	insert_box->show ();
 	// TODO allow keyboard shortcuts in ProcessorBox
@@ -1336,12 +1336,6 @@ void
 MonitorSection::processors_changed (ARDOUR::RouteProcessorChange)
 {
 	update_processor_box ();
-}
-
-PluginSelector*
-MonitorSection::plugin_selector ()
-{
-	return Mixer_UI::instance()->plugin_selector ();
 }
 
 void

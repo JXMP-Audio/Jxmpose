@@ -35,7 +35,6 @@
 
 #include "ardour_ui.h"
 #include "mixer_ui.h"
-#include "plugin_selector.h"
 #include "plugin_ui.h"
 #include "port_insert_ui.h"
 #include "route_properties_box.h"
@@ -188,7 +187,7 @@ RoutePropertiesBox::set_session (ARDOUR::Session* s) {
 		return;
 	}
 	delete _insert_box;
-	_insert_box = new ProcessorBox (_session, std::bind (&Mixer_UI::plugin_selector, Mixer_UI::instance()), Mixer_UI::instance()->selection(), 0);
+	_insert_box = new ProcessorBox (_session, Mixer_UI::instance()->selection(), 0);
 	_insert_box->show_all ();
 
 	float ui_scale = std::max<float> (1.f, UIConfiguration::instance().get_ui_scale());

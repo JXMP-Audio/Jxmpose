@@ -75,7 +75,6 @@
 #include "mixer_ui.h"
 #include "pianoroll_window.h"
 #include "plugin_dspload_window.h"
-#include "plugin_manager_ui.h"
 #include "public_editor.h"
 #include "processor_box.h"
 #include "rc_option_editor.h"

@@ -122,7 +122,7 @@ MixerStrip::MixerStrip (Mixer_UI& mx, Session* sess, bool in_mixer)
 	, RouteUI (sess)
 	, _mixer(mx)
 	, _mixer_owned (in_mixer)
-	, processor_box (sess, std::bind (&MixerStrip::plugin_selector, this), mx.selection(), this, in_mixer)
+	, processor_box (sess, mx.selection(), this, in_mixer)
 	, _sends_box (0)
 	, _quick_controls (0)
 	, _channel_strip (0)
@@ -162,7 +162,7 @@ MixerStrip::MixerStrip (Mixer_UI& mx, Session* sess, std::shared_ptr<Route> rt, 
 	, RouteUI (sess)
 	, _mixer(mx)
 	, _mixer_owned (in_mixer)
-	, processor_box (sess, std::bind (&MixerStrip::plugin_selector, this), mx.selection(), this, in_mixer)
+	, processor_box (sess, mx.selection(), this, in_mixer)
 	, _sends_box (0)
 	, _quick_controls (0)
 	, _channel_strip (0)
@@ -1562,6 +1562,8 @@ MixerStrip::build_inspector_layout ()
 	/* a compact insert rack (it scrolls when full); the fader gets the
 	 * remaining height instead of empty plugin slots */
 	StudioSection* inserts = manage (new StudioSection (_("Inserts"), pfx + X_("inserts"), false));
+	inserts->RightClicked.connect (sigc::mem_fun (processor_box, &ProcessorBox::add_plugin_before_fader));
+	inserts->set_header_tip (_("Click to fold or unfold, right-click to add a plugin"));
 	inserts->add_item (_tmaster_widget);
 	inserts->add_item (processor_box, true);
 	processor_box.set_size_request (-1, rintf ((_embedded ? 96.f : 120.f) * UIConfiguration::instance ().get_ui_scale ()));
@@ -1572,7 +1574,7 @@ MixerStrip::build_inspector_layout ()
 	if (_embedded) {
 		/* Inspector: inserts and sends in separate sections */
 		processor_box.set_display_filter (ProcessorBox::InsertsOnly);
-		_sends_box = manage (new ProcessorBox (_session, std::bind (&MixerStrip::plugin_selector, this), _mixer.selection (), this, _mixer_owned));
+		_sends_box = manage (new ProcessorBox (_session, _mixer.selection (), this, _mixer_owned));
 		_sends_box->set_display_filter (ProcessorBox::SendsOnly);
 		set_tooltip (*_sends_box, _("Sends. Right-click to add an aux or external send; drag them above or below the fader for pre/post."));
 		if (_route) {
@@ -2057,12 +2059,6 @@ MixerStrip::set_button_names ()
 	} else {
 		gpm.meter_point_button.set_text ("");
 	}
-}
-
-PluginSelector*
-MixerStrip::plugin_selector()
-{
-	return _mixer.plugin_selector();
 }
 
 void

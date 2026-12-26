@@ -4623,15 +4623,6 @@ These settings will only take effect after %1 is restarted.\n\
 
 	add_option (_("Plugins"),
 	     new SpinOption<int32_t> (
-		     "max-plugin-chart",
-		     _("Plugin chart (use-count) length"),
-				 sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::get_max_plugin_chart),
-				 sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::set_max_plugin_chart),
-		     10, 25, 1, 5
-		     ));
-
-	add_option (_("Plugins"),
-	     new SpinOption<int32_t> (
 		     "max-plugin-recent",
 		     _("Plugin recent list length"),
 				 sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::get_max_plugin_recent),
@@ -5568,7 +5559,7 @@ void RCOptionEditor::clear_au_blacklist () {
 void
 RCOptionEditor::edit_vst_path (std::string const& title, std::string const& dflt, sigc::slot<string> get, sigc::slot<bool, string> set)
 {
-	/* see also PluginManagerUI::edit_vst_path */
+	/* see also PluginsWindow::edit_folders */
 	PathsDialog pd (*current_toplevel(), title, get (), dflt);
 	if (pd.run () != Gtk::RESPONSE_ACCEPT) {
 		return;

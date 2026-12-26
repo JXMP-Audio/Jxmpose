@@ -37,7 +37,7 @@
 #include "widgets/ardour_button.h"
 #include "widgets/ardour_knob.h"
 
-#include "instrument_selector.h"
+#include "plugin_picker.h"
 
 class PluginUIWindow;
 
@@ -134,7 +134,7 @@ private:
 	Gtk::Label format_text;
 	Gtk::Label channels_value;
 
-	InstrumentSelector           _auditioner_combo;
+	InstrumentButton             _auditioner_combo;
 
 	std::string _current_path;
 	std::string _clip_library_dir;

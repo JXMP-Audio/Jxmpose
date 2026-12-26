@@ -67,7 +67,6 @@
 #include "window_manager.h"
 
 class MotionController;
-class PluginSelector;
 class PluginUIWindow;
 class ProcessorSelection;
 class MixerStrip;
@@ -430,11 +429,13 @@ public:
 		ProcessorsAB,
 	};
 
-	ProcessorBox (ARDOUR::Session*, std::function<PluginSelector*()> get_plugin_selector,
-	              ProcessorSelection&, MixerStrip* parent, bool owner_is_mixer = false);
+	ProcessorBox (ARDOUR::Session*, ProcessorSelection&, MixerStrip* parent, bool owner_is_mixer = false);
 	~ProcessorBox ();
 
 	void set_route (std::shared_ptr<ARDOUR::Route>);
+
+	/** let the user choose a plugin, it goes right before the fader */
+	void add_plugin_before_fader ();
 	void set_width (Width);
 
 	/** studio Inspector: one box for inserts, one for sends (the fader is shown in both) */
@@ -510,8 +511,6 @@ private:
 	PBD::ScopedConnectionList _mixer_strip_connections;
 	PBD::ScopedConnectionList _route_connections;
 
-	std::function<PluginSelector*()> _get_plugin_selector;
-
 	std::shared_ptr<ARDOUR::Processor> _processor_being_created;
 
 	/** Index at which to place a new plugin (based on where the menu was opened), or -1 to
@@ -533,7 +532,6 @@ private:
 	std::shared_ptr<ARDOUR::Processor> find_drop_position (ProcessorEntry* position);
 
 	void _drop_plugin_preset (Gtk::SelectionData const &, ARDOUR::Route::ProcessorList &);
-	void _drop_plugin (Gtk::SelectionData const &, ARDOUR::Route::ProcessorList &);
 	void _drop_strip_template (Gtk::SelectionData const &);
 
 	void plugin_drop (Gtk::SelectionData const &, ProcessorEntry* position, Glib::RefPtr<Gdk::DragContext> const & context);
@@ -557,7 +555,7 @@ private:
 	void send_io_finished (IOSelector::Result, std::weak_ptr<ARDOUR::Processor>, IOSelectorWindow*);
 	void return_io_finished (IOSelector::Result, std::weak_ptr<ARDOUR::Processor>, IOSelectorWindow*);
 	void choose_insert ();
-	void choose_plugin ();
+	void choose_plugin (bool before_fader = false);
 	bool use_plugins (const SelectedPlugins&);
 
 	bool no_processor_redisplay;
