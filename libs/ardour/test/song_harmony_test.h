@@ -8,6 +8,7 @@ class SongHarmonyTest : public TestNeedingSession
 	CPPUNIT_TEST (keyByPlace);
 	CPPUNIT_TEST (stateRoundTrip);
 	CPPUNIT_TEST (damagedKeys);
+	CPPUNIT_TEST (nearestNote);
 	CPPUNIT_TEST (sectionDelete);
 	CPPUNIT_TEST (sectionInsert);
 	CPPUNIT_TEST (sectionCopy);
@@ -26,6 +27,7 @@ public:
 	void keyByPlace ();
 	void stateRoundTrip ();
 	void damagedKeys ();
+	void nearestNote ();
 	void sectionDelete ();
 	void sectionInsert ();
 	void sectionCopy ();

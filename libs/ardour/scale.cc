@@ -552,14 +552,16 @@ MusicalKey::set_root_and_notes (XMLNode const & node)
 		break;
 	}
 
-	const float limit = (_type == PitchClass) ? 12 : 128;
+	/* the other types hold Hz or ratios */
+	const float limit = (_type == PitchClass) ? 12 : (_type == MidiNote) ? 128 : 1e6;
+
+	for (auto e : _elements) {
+		if (!(e >= 0 && e < limit)) { /* also true for NaN */
+			return -1;
+		}
+	}
 
 	if (_type == PitchClass || _type == MidiNote) {
-		for (auto e : _elements) {
-			if (!(e >= 0 && e < limit)) { /* also true for NaN */
-				return -1;
-			}
-		}
 		if (!std::is_sorted (_elements.begin(), _elements.end())) {
 			return -1;
 		}
@@ -665,11 +667,10 @@ MusicalKey::closest_midi_note (int midi_note) const
 		return midi_note;
 	}
 
-	/* lower bound did not equal midi_note, so it must be lower */
+	/* lower bound did not equal midi_note, so it is the next higher one */
 
-	int prev = *lb;
-	++lb;
 	int next = *lb;
+	int prev = *std::prev (lb);
 
 	if ((midi_note - prev) < (next - midi_note)) {
 		return prev;

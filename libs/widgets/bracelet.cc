@@ -85,7 +85,7 @@ Bracelet::on_size_allocate (Gtk::Allocation &alloc)
 void
 Bracelet::fill (int step)
 {
-	if (step < _steps) {
+	if (step >= 0 && step < _steps) {
 		active[step] = true;
 	}
 	queue_draw ();
@@ -95,7 +95,7 @@ void
 Bracelet::fill (std::vector<int> const & steps)
 {
 	for (auto s : steps) {
-		if (s < _steps) {
+		if (s >= 0 && s < _steps) {
 			active[s] = true;
 		}
 	}

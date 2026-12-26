@@ -126,6 +126,33 @@ SongHarmonyTest::damagedKeys ()
 
 	SAME ("-", load ("type", "RatioSteps")); /* it has no MIDI notes */
 	SAME ("-", load ("type", "Nonsense"));
+
+	/* a type without a scale of its own: its elements are checked, too */
+	auto absolute = [] (std::string const& elements) {
+		MusicalKey k (0, MusicalMode (TwelveTone, "Hz", AbsolutePitch, std::vector<float> { 440 }));
+		std::unique_ptr<XMLNode> n (&k.get_state ());
+		n->set_property ("elements", elements);
+		try {
+			MusicalKey loaded (*n);
+			return true;
+		} catch (failed_constructor const&) {
+			return false;
+		}
+	};
+	CPPUNIT_ASSERT (absolute ("440,880"));
+	CPPUNIT_ASSERT (!absolute ("-5000"));
+}
+
+void
+SongHarmonyTest::nearestNote ()
+{
+	MusicalKey const c (0, "Major");
+	CPPUNIT_ASSERT_EQUAL (62, c.conform_midi_note (61, ForceNearest));
+	CPPUNIT_ASSERT_EQUAL (127, c.conform_midi_note (126, ForceNearest)); /* next to the last one */
+
+	MusicalKey const wide (0, MusicalMode (TwelveTone, "Wide", MidiNote, std::vector<float> { 10, 100 }));
+	CPPUNIT_ASSERT_EQUAL (10, wide.conform_midi_note (20, ForceNearest));
+	CPPUNIT_ASSERT_EQUAL (100, wide.conform_midi_note (90, ForceNearest));
 }
 
 void
