@@ -116,6 +116,9 @@ set_voice_color (Cairo::RefPtr<Cairo::Context> const& cr, int voice, double alph
 	cr->set_source_rgba (voice_rgb[voice][0], voice_rgb[voice][1], voice_rgb[voice][2], alpha);
 }
 
+/* the playhead and the notes at it: apart from the selection and the input cursor (blue) */
+const double play_rgb[3] = { 0xD9 / 255., 0x3A / 255., 0x1E / 255. };
+
 const int64_t whole   = 7680;
 const int64_t half    = 3840;
 const int64_t quarter = 1920;
@@ -462,6 +465,10 @@ ScoreView::ScoreView ()
 	, _lasso_y0 (0)
 	, _lasso_x1 (0)
 	, _lasso_y1 (0)
+	, _picture_valid (false)
+	, _playhead (NO_PLAYHEAD)
+	, _playing (false)
+	, _followed_system (-1)
 	, _fifths (0)
 	, _drum_content (false)
 	, _user_marks (false)
@@ -1676,8 +1683,120 @@ ScoreView::on_expose_event (GdkEventExpose* ev)
 	Cairo::RefPtr<Cairo::Context> cr = get_window ()->create_cairo_context ();
 	cr->rectangle (ev->area.x, ev->area.y, ev->area.width, ev->area.height);
 	cr->clip ();
-	draw (cr);
+
+	Gdk::Rectangle const area (ev->area.x, ev->area.y, ev->area.width, ev->area.height);
+	Gdk::Rectangle const& p (_picture_area);
+	bool const inside = area.get_x () >= p.get_x () && area.get_y () >= p.get_y ()
+	                    && area.get_x () + area.get_width () <= p.get_x () + p.get_width ()
+	                    && area.get_y () + area.get_height () <= p.get_y () + p.get_height ();
+	if (!_picture || !_picture_valid || !inside) {
+		_picture_area = visible_area ();
+		_picture_area.join (area);
+		_picture = Cairo::Surface::create (cr->get_target (), Cairo::CONTENT_COLOR, _picture_area.get_width (), _picture_area.get_height ());
+		Cairo::RefPtr<Cairo::Context> pc = Cairo::Context::create (_picture);
+		pc->translate (-_picture_area.get_x (), -_picture_area.get_y ());
+		_picture_valid = true;
+		draw (pc);
+	}
+	cr->set_source (_picture, _picture_area.get_x (), _picture_area.get_y ());
+	cr->paint ();
+	draw_playhead (cr);
 	return true;
+}
+
+void
+ScoreView::queue_draw ()
+{
+	_picture_valid = false;
+	Gtk::DrawingArea::queue_draw ();
+}
+
+Gdk::Rectangle
+ScoreView::visible_area () const
+{
+	Gtk::Allocation const a (get_allocation ());
+	Gtk::Viewport const*  vp = dynamic_cast<Gtk::Viewport const*> (get_parent ());
+	if (!vp) {
+		return Gdk::Rectangle (0, 0, a.get_width (), a.get_height ());
+	}
+	int const y0 = std::max (0, (int) vp->get_vadjustment ()->get_value ());
+	int const y1 = std::min (a.get_height (), y0 + vp->get_height ());
+	return Gdk::Rectangle (0, y0, a.get_width (), std::max (1, y1 - y0));
+}
+
+void
+ScoreView::set_playhead (int64_t tick, bool rolling, bool follow)
+{
+	if (tick != _playhead || rolling != _playing) {
+		queue_playhead ();
+		_playhead = tick;
+		_playing  = rolling;
+		queue_playhead ();
+	}
+
+	double x;
+	size_t system;
+	if (!rolling || !playhead_place (x, system)) {
+		_followed_system = -1;
+	} else if (follow && !_drag_note && !_lasso && _followed_system != (int64_t) system) {
+		/* once for each system: in between the user can scroll away */
+		_followed_system = system;
+		ensure_visible (_playhead - _origin);
+	}
+}
+
+/** @return false if the playhead is outside the region */
+bool
+ScoreView::playhead_place (double& x, size_t& system) const
+{
+	if (_playhead == NO_PLAYHEAD || _bars.empty () || _systems.empty ()) {
+		return false;
+	}
+	int64_t const t = _playhead - _origin;
+	double        y;
+	if (t < _r_start || t >= _r_end || !position_of (t, 71, x, y)) {
+		return false;
+	}
+	x += _sp * 0.6; /* the middle of a note head */
+	system = _bars[t / _bar_len].system;
+	return true;
+}
+
+/** redraw the system with the playhead, with room for notes far outside the staves */
+void
+ScoreView::queue_playhead ()
+{
+	double x;
+	size_t system;
+	if (playhead_place (x, system)) {
+		int const y0 = std::max (0, (int) (_systems[system].y - _sp * 10));
+		queue_draw_area (0, y0, get_width (), (int) (system_height () + _sp * 20));
+	}
+}
+
+void
+ScoreView::draw_playhead (Cairo::RefPtr<Cairo::Context> cr)
+{
+	double x;
+	size_t system;
+	if (!playhead_place (x, system)) {
+		return;
+	}
+	cr->set_source_rgb (play_rgb[0], play_rgb[1], play_rgb[2]);
+	if (_playing) {
+		int64_t const t = _playhead - _origin;
+		for (auto const& h : _hits) {
+			if (t >= h.start && t < h.end) {
+				draw_glyph (cr, h.glyph, h.x, h.y);
+			}
+		}
+	}
+	System const& sys (_systems[system]);
+	double const  y0 = staff_y (sys, 0) - 2 * _sp;
+	double const  y1 = staff_y (sys, _percussion ? 0 : 1) + 6 * _sp;
+	double const  w  = std::max (1.5, _sp * 0.16);
+	cr->rectangle (x - w / 2, y0, w, y1 - y0);
+	cr->fill ();
 }
 
 void
@@ -2166,6 +2285,11 @@ ScoreView::draw (Cairo::RefPtr<Cairo::Context> cr)
 							ht.y0   = y_of (ds[m].first) - sp * 0.6;
 							ht.y1   = y_of (ds[m].first) + sp * 0.6;
 							ht.note = note;
+							ht.glyph = h;
+							ht.x     = x + head_dx[m];
+							ht.y     = y_of (ds[m].first);
+							ht.start = (int64_t) (sys.first_bar + bi) * _bar_len + p.start;
+							ht.end   = ht.start + p.len;
 							_hits.push_back (ht);
 						}
 					}

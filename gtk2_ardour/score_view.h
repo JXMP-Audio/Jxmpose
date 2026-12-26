@@ -83,6 +83,9 @@ public:
 	/** the scales that are set for the song or the track, and where they start (absolute ticks): the key
 	 * signatures follow them. None: they are guessed from the notes */
 	void set_scales (KeySignature::Scales const&);
+	/** the playhead (absolute ticks): a line in the score; the notes at it are coloured during playback.
+	 * @param follow scroll to the system it gets to */
+	void set_playhead (int64_t tick, bool rolling, bool follow);
 
 	/** undo history for edits (the pianoroll's) */
 	void set_history (PBD::HistoryOwner* h) { _history = h; }
@@ -229,10 +232,29 @@ private:
 	struct Hit {
 		double  x0, y0, x1, y1;
 		NotePtr note;
+		uint32_t glyph;      ///< the head and where it is drawn
+		double   x, y;
+		int64_t  start, end; ///< as written, ticks from the first bar
 	};
 	std::vector<Hit> _hits; ///< note heads as drawn
 
 	std::shared_ptr<ARDOUR::MidiTrack> _track;
+
+	/* The playhead moves many times a second: the score is kept as a picture of the visible part, the
+	 * playhead is drawn over it. queue_draw () is for changes of the score, it makes a new picture. */
+	Cairo::RefPtr<Cairo::Surface> _picture;
+	Gdk::Rectangle _picture_area;
+	bool           _picture_valid;
+	void           queue_draw ();
+	Gdk::Rectangle visible_area () const;
+
+	int64_t _playhead;         ///< absolute ticks, NO_PLAYHEAD: not known
+	bool    _playing;
+	int64_t _followed_system;  ///< scrolled to already, -1: none
+	static const int64_t NO_PLAYHEAD = INT64_MIN;
+	bool    playhead_place (double& x, size_t& system) const;
+	void    queue_playhead ();
+	void    draw_playhead (Cairo::RefPtr<Cairo::Context>);
 
 	/* dragging selected notes */
 	NotePtr _drag_note;      ///< the note that was grabbed

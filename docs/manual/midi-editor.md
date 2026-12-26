@@ -60,6 +60,10 @@ a scale that starts inside a bar shows from the next bar on. Relative keys such
 as C major and A minor have the same signature. Without a scale the key is
 worked out from the notes.
 
+**Playback:** a red line shows the playhead, and during playback the notes at it
+are red. The score scrolls along when *Follow Playhead* is on (in the **⋯** menu
+of the Key view).
+
 **Writing notes:** press `N` (note input; a cursor shows where notes go),
 pick a value with `3`–`7` (16th … whole note, `.` dotted, `Ctrl+3`
 triplet, `Ctrl+5` quintuplet), then type the letter `A`–`G`. `Shift+A`–`G`

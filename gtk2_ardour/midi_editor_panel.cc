@@ -38,6 +38,7 @@
 #include "midi_editor_panel.h"
 #include "pianoroll_midi_view.h"
 #include "pianoroll.h"
+#include "timers.h"
 #include "ui_config.h"
 
 #include "widgets/ardour_icon.h"
@@ -371,6 +372,19 @@ MidiEditorPanel::MidiEditorPanel (std::string const& name, bool with_transport, 
 	note_value_box.set_no_show_all ();
 	note_value_box.hide ();
 	key_button.set_active (true);
+
+	_playhead_timer = Timers::super_rapid_connect (sigc::mem_fun (*this, &MidiEditorPanel::update_playhead));
+}
+
+/** the playhead in the score (the piano roll has its own) */
+void
+MidiEditorPanel::update_playhead ()
+{
+	Session* s = _pianoroll->session ();
+	if (_mode != ScoreEditor || !s || !_region || !score_view.is_mapped ()) {
+		return;
+	}
+	score_view.set_playhead (timepos_t (s->audible_sample ()).beats ().to_ticks (), s->transport_rolling (), _pianoroll->follow_playhead ());
 }
 
 void
@@ -422,6 +436,7 @@ MidiEditorPanel::set_editor_mode (EditorMode m)
 
 MidiEditorPanel::~MidiEditorPanel ()
 {
+	_playhead_timer.disconnect ();
 	if (_magic_focus) {
 		Gtkmm2ext::Keyboard::magic_widget_drop_focus ();
 	}
