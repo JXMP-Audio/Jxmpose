@@ -143,16 +143,24 @@ jobs:
       - name: PortAudio with ASIO
         env:
           PA_COMMIT: e8138474e338f545361065776a30878022c26106
+          # 2.3.5 includes its headers by other paths, which PortAudio's FindASIO does not know
+          ASIO_SDK: ASIO-SDK_2.3.4_2025-10-15.zip
+          ASIO_SHA256: d5ebf0c20dd2c5f43771fd0c1418f4b361bf52434ee670097cfa6b3a335e2eca
         run: |
+          set -e   # never go on with MSYS2's PortAudio, which has no ASIO
           mkdir -p ../pa && cd ../pa
           git init -q . && git fetch -q --depth 1 https://github.com/PortAudio/portaudio.git "$PA_COMMIT" && git checkout -q FETCH_HEAD
           # reading the settings of the ASIO control panel (sample rate, buffer size)
           git apply --verbose "$(cygpath -u "$GITHUB_WORKSPACE")/tools/x-win/portaudio-asio-settings.patch"
-          mkdir -p build && curl -fsSL -o asio.zip https://www.steinberg.net/asiosdk
+          mkdir -p build
+          curl -fsSL -o asio.zip "https://download.steinberg.net/sdk_downloads/$ASIO_SDK"
+          echo "$ASIO_SHA256  asio.zip" | sha256sum -c
           unzip -q asio.zip -d build   # build/ASIOSDK (Windows ignores case: FindASIO looks for asiosdk*)
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$MINGW_PREFIX" \
             -DPA_USE_ASIO=ON -DPA_USE_JACK=OFF -DPA_BUILD_SHARED_LIBS=OFF   # linked statically (portaudio wscript: stlib)
-          cmake --build build && cmake --install build
+          cmake --build build
+          cmake --install build
+          test -f "$MINGW_PREFIX/include/pa_asio.h"
           grep -E '^(Libs|Cflags)' "$MINGW_PREFIX/lib/pkgconfig/portaudio-2.0.pc"
 
       - name: Ardour tags
