@@ -25,6 +25,7 @@
 #include "ardour/vst_plugin.h"
 #include "ardour/vst_types.h"
 #include "ardour/plugin_insert.h"
+#include "ui_config.h"
 #include "vst_plugin_ui.h"
 
 #ifdef PLATFORM_WINDOWS
@@ -162,6 +163,21 @@ VSTPluginUI::configure_handler (GdkEventConfigure*)
 #endif
 
 	return false;
+}
+
+/** Tell the plugin how large to draw its window. An extension by PreSonus that
+ * JUCE knows, too; the plugins without it ignore the call. To be called before
+ * the editor opens, so that it opens in the right size.
+ */
+void
+VSTPluginUI::set_content_scale ()
+{
+	const float scale = UIConfiguration::instance ().get_ui_scale ();
+	if (fabsf (scale - 1.f) < .01f) {
+		return; /* the size that plugins have anyway */
+	}
+	AEffect* plugin = _vst->state ()->plugin;
+	plugin->dispatcher (plugin, effVendorSpecific, 0x50726553 /* PreS */, 0x41654373 /* AeCs */, 0, scale);
 }
 
 bool

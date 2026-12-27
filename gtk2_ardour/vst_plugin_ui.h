@@ -49,6 +49,7 @@ protected:
 	virtual void top_box_allocated (Gtk::Allocation&) {}
 
 	bool dispatch_effeditkey (GdkEventKey*);
+	void set_content_scale ();
 
 private:
 

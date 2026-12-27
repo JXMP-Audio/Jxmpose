@@ -56,6 +56,8 @@ VST3PluginUI::VST3PluginUI (std::shared_ptr<PlugInsertBase> pib, std::shared_ptr
 	_vst3->OnResizeView.connect (_resize_connection, invalidator (*this), std::bind (&VST3PluginUI::resize_callback, this, _1, _2), gui_context());
 	//pib->plugin()->PresetLoaded.connect (*this, invalidator (*this), std::bind (&VST3PluginUI::queue_port_update, this), gui_context ());
 
+	UIConfiguration::instance ().DPIReset.connect (sigc::mem_fun (*this, &VST3PluginUI::set_content_scale));
+
 	pack_start (_ardour_buttons_box, false, false);
 	_ardour_buttons_box.show_all ();
 }

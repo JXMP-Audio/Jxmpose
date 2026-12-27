@@ -113,6 +113,7 @@
 #define effGetVendorString 47
 #define effGetProductString 48
 #define effGetVendorVersion 49
+#define effVendorSpecific 50
 #define effCanDo 51 // currently unused
 /* from http://asseca.com/vst-24-specs/efIdle.html */
 #define effIdle 53

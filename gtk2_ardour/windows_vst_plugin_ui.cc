@@ -47,6 +47,7 @@ WindowsVSTPluginUI::WindowsVSTPluginUI (std::shared_ptr<PlugInsertBase> pib, std
 	gtk_widget_realize(parent);
 	void* hWndHost = gdk_win32_drawable_get_handle(parent->window);
 
+	set_content_scale ();
 	fst_run_editor (_vst->state(), hWndHost);
 	// TODO pack a placeholder (compare to VSTPluginUI::VSTPluginUI X11 socket)
 	// have placeholder use VSTPluginUI::get_preferred_height(), width()
