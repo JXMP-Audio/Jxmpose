@@ -43,6 +43,7 @@
 #include "ardour/session_directory.h"
 
 #include "note_edit.h"
+#include "note_pieces.h"
 
 #include "pbd/i18n.h"
 
@@ -242,7 +243,7 @@ drift_curve (Analysis const& a, Note const& n, samplepos_t& f0)
 
 namespace {
 const char     cache_magic[4] = { 'J', 'X', 'N', 'E' };
-const uint32_t cache_version  = 3; /* 2: finds quiet notes, 3: low notes and audio without a pitch, too */
+const uint32_t cache_version  = 4; /* 2: finds quiet notes, 3: low notes and audio without a pitch, too, 4: heights of drums, tones of a bass */
 
 template <typename T>
 void
@@ -643,6 +644,14 @@ add_noise_notes (vector<float> const& mono, samplecnt_t sr, size_t hop, vector<b
 		}
 	}
 
+	/* drums: next to nothing has a pitch, and what pYIN guesses is always its lowest one */
+	size_t n_audible = 0, n_voiced = 0;
+	for (size_t f = 0; f < frames; ++f) {
+		n_audible += audible[f];
+		n_voiced += audible[f] && pass.midi[f] > 0;
+	}
+	const bool drums = n_voiced < n_audible * 0.15;
+
 	const vector<bool> in = frames_in_notes (pass.notes, hop, frames);
 	vector<Note>       found;
 	for (size_t f = 0; f < frames;) {
@@ -675,7 +684,9 @@ add_noise_notes (vector<float> const& mono, samplecnt_t sr, size_t hop, vector<b
 		n.start = n.ostart = s * hop;
 		n.end   = n.oend = std::min (mono.size (), e * hop);
 		n.pitch = 60;
-		if (!v.empty ()) {
+		if (drums) {
+			n.pitch = hit_height (&mono[n.start], n.end - n.start, sr);
+		} else if (!v.empty ()) {
 			std::nth_element (v.begin (), v.begin () + v.size () / 2, v.end ());
 			n.pitch = std::round (std::max (24.f, std::min (96.f, v[v.size () / 2])));
 		}
@@ -683,6 +694,53 @@ add_noise_notes (vector<float> const& mono, samplecnt_t sr, size_t hop, vector<b
 	}
 	/* frames are coarser than the edges of the notes */
 	add_missing_notes (pass.notes, found);
+}
+
+/* A bass: the pitch track is good, but pYIN makes notes of less than half of it, and what is left was one
+ * piece for several tones. Every steady tone becomes a note; a short piece without one is the attack of the
+ * next note or the end of the one before. */
+static void
+bass_notes (samplecnt_t sr, size_t hop, Pass& pass)
+{
+	const size_t      min_len  = std::max ((size_t) 3, (size_t) (sr * 7 / 100 / hop));
+	const samplecnt_t brief    = sr * 15 / 100;
+	const samplecnt_t touching = hop * 8;
+
+	vector<Note> out;
+	vector<bool> tone;
+	for (auto const& n : pass.notes) {
+		const vector<Steady> st = steady_pitches (pass.midi, n.start / hop, (n.end + hop - 1) / hop, min_len);
+		if (st.empty ()) {
+			out.push_back (n);
+			tone.push_back (!n.noise);
+			continue;
+		}
+		for (size_t i = 0; i < st.size (); ++i) {
+			Note t  = n;
+			t.noise = false;
+			t.pitch = st[i].pitch;
+			t.start = t.ostart = i == 0 ? n.start : (samplepos_t) (st[i].start * hop);
+			t.end   = t.oend = i + 1 == st.size () ? n.end : (samplepos_t) (st[i].end * hop);
+			out.push_back (t);
+			tone.push_back (true);
+		}
+	}
+
+	pass.notes.clear ();
+	for (size_t i = 0; i < out.size (); ++i) {
+		Note& n = out[i];
+		if (!tone[i] && n.end - n.start <= brief) {
+			if (i + 1 < out.size () && tone[i + 1] && out[i + 1].start - n.end <= touching) {
+				out[i + 1].start = out[i + 1].ostart = n.start;
+				continue;
+			}
+			if (i > 0 && tone[i - 1] && !pass.notes.empty () && n.start - pass.notes.back ().end <= touching) {
+				pass.notes.back ().end = pass.notes.back ().oend = n.end;
+				continue;
+			}
+		}
+		pass.notes.push_back (n);
+	}
 }
 
 int
@@ -698,6 +756,7 @@ analyse_mono (vector<float> const& mono, Analysis& a, Progress* progress)
 
 	const vector<bool> audible = audible_frames (a.rms);
 	const double       found   = coverage (pass.notes, audible, step);
+	bool               bass    = false;
 	if (found < 0.8) {
 		/* a lot is missing: it may be a bass */
 		Pass low;
@@ -707,10 +766,14 @@ analyse_mono (vector<float> const& mono, Analysis& a, Progress* progress)
 		/* clearly more, or it is only the low beat of a chord */
 		if (is_low (low.notes) && coverage (low.notes, audible, step) > found + 0.15) {
 			std::swap (pass, low);
+			bass = true;
 		}
 	}
 	a.midi = pass.midi;
 	add_noise_notes (mono, a.sr, step, audible, pass);
+	if (bass) {
+		bass_notes (a.sr, step, pass);
+	}
 
 	const float peak = std::max (1e-9f, a.rms.empty () ? 0.f : *std::max_element (a.rms.begin (), a.rms.end ()));
 	for (auto& v : a.rms) {

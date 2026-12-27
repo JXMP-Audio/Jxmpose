@@ -38,6 +38,7 @@
 #include "key_follower.h"
 #include "key_signature.h"
 #include "note_edit.h"
+#include "note_pieces.h"
 #include "search_words.h"
 #include "vocal_align.h"
 
@@ -703,6 +704,39 @@ test_analysis ()
 		CHECK (std::fabs ((a.notes[k].start - a.origin) / (double) sr - (k * 0.5 + 0.1)) < 0.025);
 	}
 	CHECK (run (vector<float> (sr, 0.f)).notes.empty ());
+
+	/* the heights of a kick, a snare and a hi-hat */
+	auto height = [&] (double hz, double noise, bool highs) {
+		vector<float> x (sr / 10);
+		float         last = 0;
+		for (size_t i = 0; i < x.size (); ++i) {
+			seed          = seed * 1664525u + 1013904223u;
+			const float r = (seed >> 8) / 8388608.0 - 1;
+			x[i]          = exp (-(double) i / (0.03 * sr)) * (sin (2 * M_PI * hz * i / sr) * (1 - noise) + noise * (highs ? r - last : r));
+			last          = r;
+		}
+		return NoteEdit::hit_height (&x[0], x.size (), sr);
+	};
+	const float kick = height (60, 0.02, false), snare = height (200, 0.15, false), hat = height (0, 1, true);
+	CHECK (kick >= 33 && kick < 42);
+	CHECK (snare > 50 && snare < 64);
+	CHECK (hat == 84);
+	CHECK (NoteEdit::hit_height (&d[0], 0, sr) == 60);
+
+	/* three tones of a bass without a pause between them, each is a tone of its own */
+	vector<float> track (100, 0.f);
+	for (int f = 5; f < 95; ++f) {
+		track[f] = (f < 35 ? 26 : f < 65 ? 29 : 31) + 0.1f * (f % 3);
+	}
+	track[50] = 0;
+	const vector<NoteEdit::Steady> st = NoteEdit::steady_pitches (track, 0, 100, 12);
+	CHECK (st.size () == 3);
+	if (st.size () == 3) {
+		CHECK (st[0].start == 0 && st[0].end == 35 && st[1].end == 65 && st[2].end == 100);
+		CHECK (std::fabs (st[0].pitch - 26.1f) < 0.11f && std::fabs (st[1].pitch - 29.1f) < 0.11f && std::fabs (st[2].pitch - 31.1f) < 0.11f);
+	}
+	CHECK (NoteEdit::steady_pitches (vector<float> (50, 0.f), 0, 50, 12).empty ());
+	CHECK (NoteEdit::steady_pitches (track, 0, 10, 12).empty ());
 
 	/* a hit between two sung notes does not change how one slides into the other */
 	vector<NoteEdit::Note> ns = { note (0, 20000, 60, 2), note (26000, 46000, 62, 0) };
