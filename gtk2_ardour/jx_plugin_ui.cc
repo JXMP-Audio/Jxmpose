@@ -40,6 +40,7 @@
 #include "gui_thread.h"
 #include "jx_plugin_ui.h"
 #include "sampler.h"
+#include "ui_config.h"
 #include "utils.h"
 
 /* the drawing recipes of the plugins' own displays (C, header only) */
@@ -400,6 +401,7 @@ JxPanel::JxPanel (std::shared_ptr<PluginInsert> pi, JxLayout const& l)
 	, _layout (l)
 	, _width (400)
 	, _height (300)
+	, _scale (1)
 	, _display_h (0)
 	, _display (0)
 	, _drag (-1)
@@ -441,6 +443,8 @@ JxPanel::JxPanel (std::shared_ptr<PluginInsert> pi, JxLayout const& l)
 	}
 	pi->plugin ()->QueueDraw.connect (_connections, invalidator (*this), std::bind (&JxPanel::redraw, this), gui_context ());
 	pi->plugin ()->PropertyChanged.connect (_connections, invalidator (*this), std::bind (&JxPanel::redraw, this), gui_context ());
+	UIConfiguration::instance ().DPIReset.connect (sigc::mem_fun (*this, &JxPanel::scale_changed));
+	_scale = panel_scale ();
 	layout ();
 }
 
@@ -453,6 +457,21 @@ JxPanel::~JxPanel ()
 	if (_display) {
 		cairo_surface_destroy (_display);
 	}
+}
+
+/* The panel is laid out in pixels of a Full HD screen, this is how much larger it is shown */
+double
+JxPanel::panel_scale ()
+{
+	return std::max (0.5, (double)UIConfiguration::instance ().get_ui_scale ());
+}
+
+void
+JxPanel::scale_changed ()
+{
+	_scale = panel_scale ();
+	queue_resize ();
+	queue_draw ();
 }
 
 void
@@ -548,8 +567,8 @@ JxPanel::layout ()
 void
 JxPanel::on_size_request (Gtk::Requisition* req)
 {
-	req->width  = _width;
-	req->height = _height;
+	req->width  = (int)ceil (_width * _scale);
+	req->height = (int)ceil (_height * _scale);
 }
 
 bool
@@ -923,6 +942,7 @@ JxPanel::on_expose_event (GdkEventExpose* ev)
 	cairo_t* cr = gdk_cairo_create (get_window ()->gobj ());
 	cairo_rectangle (cr, ev->area.x, ev->area.y, ev->area.width, ev->area.height);
 	cairo_clip (cr);
+	cairo_scale (cr, _scale, _scale);
 	paint (cr);
 	cairo_destroy (cr);
 
@@ -1081,9 +1101,9 @@ bool
 JxPanel::on_button_press_event (GdkEventButton* ev)
 {
 	int       sub = 0;
-	const int i   = cell_at (ev->x, ev->y, &sub);
+	const int i   = cell_at (ev->x / _scale, ev->y / _scale, &sub);
 	if (i < 0) {
-		_wave_drag = ev->button == 1 && ev->type == GDK_BUTTON_PRESS ? wave_handle (ev->x, ev->y) : std::shared_ptr<AutomationControl> ();
+		_wave_drag = ev->button == 1 && ev->type == GDK_BUTTON_PRESS ? wave_handle (ev->x / _scale, ev->y / _scale) : std::shared_ptr<AutomationControl> ();
 		if (_wave_drag) {
 			_wave_drag->start_touch (timepos_t (_wave_drag->session ().transport_sample ()));
 			return true;
@@ -1132,7 +1152,7 @@ JxPanel::on_button_press_event (GdkEventButton* ev)
 		return true;
 	}
 	_drag   = i;
-	_drag_y = ev->y;
+	_drag_y = ev->y / _scale;
 	if (c.item->kind == K_STEP) {
 		std::vector<float> const ev_ = enum_values (c.ac);
 		_drag_start                  = ev_.empty () ? c.ac->get_value () : enum_index (ev_, c.ac->get_value ());
@@ -1173,7 +1193,7 @@ JxPanel::on_motion_notify_event (GdkEventMotion* ev)
 		if (!c.ac || c.item->kind == K_MOMENTARY) {
 			return true;
 		}
-		const double dy   = _drag_y - ev->y;
+		const double dy   = _drag_y - ev->y / _scale;
 		const bool   fine = ev->state & GDK_SHIFT_MASK;
 		if (c.item->kind == K_STEP) {
 			set_step (c, rint (_drag_start + dy / (fine ? 24.0 : 10.0)));
@@ -1184,7 +1204,7 @@ JxPanel::on_motion_notify_event (GdkEventMotion* ev)
 		return true;
 	}
 	if (_wave_drag) {
-		double pc = 100.0 * (ev->x - WAVE_X) / (_width - 2 * WAVE_X);
+		double pc = 100.0 * (ev->x / _scale - WAVE_X) / (_width - 2 * WAVE_X);
 		if (_wave_drag == _start) {
 			pc = std::min (pc, _end->get_value () - 0.1);
 		} else {
@@ -1195,9 +1215,9 @@ JxPanel::on_motion_notify_event (GdkEventMotion* ev)
 		return true;
 	}
 	if (_start) {
-		get_window ()->set_cursor (wave_handle (ev->x, ev->y) ? Gdk::Cursor (Gdk::SB_H_DOUBLE_ARROW) : Gdk::Cursor ());
+		get_window ()->set_cursor (wave_handle (ev->x / _scale, ev->y / _scale) ? Gdk::Cursor (Gdk::SB_H_DOUBLE_ARROW) : Gdk::Cursor ());
 	}
-	const int h = cell_at (ev->x, ev->y, 0);
+	const int h = cell_at (ev->x / _scale, ev->y / _scale, 0);
 	if (h != _hover) {
 		_hover = h;
 		queue_draw ();
@@ -1218,7 +1238,7 @@ JxPanel::on_leave_notify_event (GdkEventCrossing*)
 bool
 JxPanel::on_scroll_event (GdkEventScroll* ev)
 {
-	const int i = cell_at (ev->x, ev->y, 0);
+	const int i = cell_at (ev->x / _scale, ev->y / _scale, 0);
 	if (i < 0) {
 		return false;
 	}

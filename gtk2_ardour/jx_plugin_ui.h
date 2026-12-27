@@ -48,9 +48,6 @@ public:
 	JxPanel (std::shared_ptr<ARDOUR::PluginInsert>, JxLayout const&);
 	~JxPanel ();
 
-	int panel_width () const { return _width; }
-	int panel_height () const { return _height; }
-
 protected:
 	bool on_expose_event (GdkEventExpose*);
 	bool on_button_press_event (GdkEventButton*);
@@ -73,7 +70,8 @@ private:
 	};
 	std::vector<Title> _titles;
 
-	int   _width, _height;
+	int    _width, _height; /* unscaled */
+	double _scale;
 	int   _display_h;
 	cairo_surface_t* _display;
 
@@ -89,6 +87,8 @@ private:
 	PBD::ScopedConnectionList _connections;
 
 	void layout ();
+	static double panel_scale ();
+	void scale_changed ();
 	uint32_t display_max () const;
 	void paint (cairo_t*);
 	bool render_display (cairo_t*);
