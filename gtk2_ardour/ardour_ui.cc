@@ -1470,6 +1470,7 @@ ARDOUR_UI::session_latency_updated (bool for_playback)
 
 	if (!_session) {
 		pdc_info_label.set_text (string_compose (_("PDC: %1"), "--"));
+		ArdourWidgets::set_tooltip (pdc_info_label, "");
 		latency_info_label.set_text (string_compose (_("I/O Latency: %1"), "--"));
 	} else {
 		samplecnt_t wrl = _session->worst_route_latency ();
@@ -1477,6 +1478,25 @@ ARDOUR_UI::session_latency_updated (bool for_playback)
 		float rate      = _session->nominal_sample_rate ();
 
 		pdc_info_label.set_text (string_compose (_("PDC: %1"), samples_as_time_string (wrl, rate)));
+
+		/* name the plugin to blame when play reacts late */
+		samplecnt_t worst = 0;
+		std::string who;
+		std::shared_ptr<RouteList const> routes = _session->get_routes ();
+		for (auto const& r : *routes) {
+			r->foreach_processor ([&] (std::weak_ptr<Processor> wp) {
+				std::shared_ptr<PluginInsert> pi = std::dynamic_pointer_cast<PluginInsert> (wp.lock ());
+				if (pi && pi->signal_latency () > worst) {
+					worst = pi->signal_latency ();
+					who   = string_compose (_("%1 on %2"), pi->display_name (), r->name ());
+				}
+			});
+		}
+		std::string tip = _("Play waits this long, so that the tracks with slow plugins sound in time.");
+		if (worst > 0) {
+			tip += "\n" + string_compose (_("The slowest plugin: %1 (%2)"), who, samples_as_time_string (worst, rate));
+		}
+		ArdourWidgets::set_tooltip (pdc_info_label, Gtkmm2ext::markup_escape_text (tip));
 
 		if (_session->engine().check_for_ambiguous_latency (true)) {
 			latency_info_label.set_markup (string_compose (_("I/O Latency: %1%2%3"), "<span background=\"red\" foreground=\"white\">", _("ambiguous"), "</span>"));
