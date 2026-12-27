@@ -425,7 +425,7 @@ JxPanel::JxPanel (std::shared_ptr<PluginInsert> pi, JxLayout const& l)
 					}
 				}
 				if (c->ac) {
-					c->ac->Changed.connect (_connections, invalidator (*this), std::bind (&JxPanel::redraw, this), gui_context ());
+					c->ac->Changed.connect (_connections, invalidator (*this), std::bind (&JxPanel::redraw_cell, this, (int)_cells.size ()), gui_context ());
 				}
 				_cells.push_back (c);
 			}
@@ -441,7 +441,7 @@ JxPanel::JxPanel (std::shared_ptr<PluginInsert> pi, JxLayout const& l)
 		targets.push_back (Gtk::TargetEntry ("text/plain"));
 		drag_dest_set (targets, Gtk::DEST_DEFAULT_ALL, Gdk::ACTION_COPY);
 	}
-	pi->plugin ()->QueueDraw.connect (_connections, invalidator (*this), std::bind (&JxPanel::redraw, this), gui_context ());
+	pi->plugin ()->QueueDraw.connect (_connections, invalidator (*this), std::bind (&JxPanel::redraw_display, this), gui_context ());
 	pi->plugin ()->PropertyChanged.connect (_connections, invalidator (*this), std::bind (&JxPanel::redraw, this), gui_context ());
 	UIConfiguration::instance ().DPIReset.connect (sigc::mem_fun (*this, &JxPanel::scale_changed));
 	_scale = panel_scale ();
@@ -478,6 +478,37 @@ void
 JxPanel::redraw ()
 {
 	queue_draw ();
+}
+
+/* the display moves with the sound: draw only that, not all the knobs with it */
+void
+JxPanel::redraw_display ()
+{
+	queue_draw_area (0, 0, (int)ceil (_width * _scale), (int)ceil (_display_h * _scale));
+}
+
+void
+JxPanel::redraw_cell (int i)
+{
+	if (i < 0 || i >= (int)_cells.size ()) {
+		return;
+	}
+	const GdkRectangle r = cell_area (*_cells[i]);
+	queue_draw_area (r.x, r.y, r.width, r.height);
+	redraw_display (); /* it may show the value, too */
+}
+
+/* on the screen, with some room for the glow of a lit button (wider than its cell) */
+GdkRectangle
+JxPanel::cell_area (Cell const& c) const
+{
+	const double m = 14;
+	GdkRectangle r;
+	r.x      = (int)floor ((c.x - m) * _scale);
+	r.y      = (int)floor ((c.y - m) * _scale);
+	r.width  = (int)ceil ((c.w + 2 * m) * _scale) + 1;
+	r.height = (int)ceil ((c.h + 2 * m) * _scale) + 1;
+	return r;
 }
 
 uint32_t
@@ -940,21 +971,24 @@ bool
 JxPanel::on_expose_event (GdkEventExpose* ev)
 {
 	cairo_t* cr = gdk_cairo_create (get_window ()->gobj ());
-	cairo_rectangle (cr, ev->area.x, ev->area.y, ev->area.width, ev->area.height);
+	gdk_cairo_region (cr, ev->region);
 	cairo_clip (cr);
 	cairo_scale (cr, _scale, _scale);
-	paint (cr);
+	paint (cr, ev->region);
 	cairo_destroy (cr);
 
 	return true;
 }
 
 void
-JxPanel::paint (cairo_t* cr)
+JxPanel::paint (cairo_t* cr, GdkRegion* region)
 {
+	auto visible = [region] (GdkRectangle const& r) { return gdk_region_rect_in (region, const_cast<GdkRectangle*> (&r)) != GDK_OVERLAP_RECTANGLE_OUT; };
+
 	jx_set (cr, JX_PANEL, 1);
 	cairo_paint (cr);
-	if (!render_display (cr) && _layout.title) {
+	const GdkRectangle top = { 0, 0, (int)ceil (_width * _scale), (int)ceil (_display_h * _scale) };
+	if (visible (top) && !render_display (cr) && _layout.title) {
 		/* no display of its own: the title band and the double stripe */
 		cairo_save (cr);
 		cairo_rectangle (cr, 0, 0, _width, _display_h);
@@ -967,7 +1001,9 @@ JxPanel::paint (cairo_t* cr)
 		jx_section (cr, t.x, t.y, t.w, _layout.product, t.text.c_str ());
 	}
 	for (size_t i = 0; i < _cells.size (); ++i) {
-		draw_cell (cr, *_cells[i], (int)i == _hover || (int)i == _drag);
+		if (visible (cell_area (*_cells[i]))) {
+			draw_cell (cr, *_cells[i], (int)i == _hover || (int)i == _drag);
+		}
 	}
 
 	/* bottom band with the brand and screws */
@@ -1219,8 +1255,10 @@ JxPanel::on_motion_notify_event (GdkEventMotion* ev)
 	}
 	const int h = cell_at (ev->x / _scale, ev->y / _scale, 0);
 	if (h != _hover) {
-		_hover = h;
-		queue_draw ();
+		const int old = _hover;
+		_hover        = h;
+		redraw_cell (old);
+		redraw_cell (h);
 	}
 	return true;
 }

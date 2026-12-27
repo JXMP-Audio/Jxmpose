@@ -90,7 +90,7 @@ private:
 	static double panel_scale ();
 	void scale_changed ();
 	uint32_t display_max () const;
-	void paint (cairo_t*);
+	void paint (cairo_t*, GdkRegion*);
 	bool render_display (cairo_t*);
 	void draw_cell (cairo_t*, Cell const&, bool hover);
 	int  cell_at (double x, double y, int* sub) const;
@@ -99,6 +99,9 @@ private:
 	std::string loaded_file () const;
 	void load_sample (std::vector<const char*> const& patterns);
 	void redraw ();
+	void redraw_display ();
+	void redraw_cell (int);
+	GdkRectangle cell_area (Cell const&) const;
 };
 
 class JxPluginUI : public PlugUIBase, public Gtk::VBox
