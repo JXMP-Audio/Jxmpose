@@ -338,8 +338,8 @@ load_analysis (std::string const& file, std::string const& key, Analysis& a)
 	Analysis an;
 	if (ok) {
 		r.p += klen;
-		int64_t  sr, hop, origin, length;
-		uint64_t n;
+		int64_t  sr = 0, hop = 0, origin = 0, length = 0;
+		uint64_t n = 0;
 		ok = r.get (sr) && r.get (hop) && r.get (origin) && r.get (length) && hop > 0 && length >= 0;
 		an.sr     = sr;
 		an.hop    = hop;
@@ -348,7 +348,7 @@ load_analysis (std::string const& file, std::string const& key, Analysis& a)
 		ok = ok && r.get (n) && r.get_floats (an.midi, n) && r.get (n) && r.get_floats (an.rms, n) && r.get (n);
 		for (uint64_t i = 0; ok && i < n; ++i) {
 			Note    note;
-			int64_t s, e, os, oe;
+			int64_t s = 0, e = 0, os = 0, oe = 0;
 			uint8_t noise = 0;
 			ok = r.get (s) && r.get (e) && r.get (os) && r.get (oe) && r.get (note.pitch) && r.get (note.shift)
 			     && r.get (note.drift) && r.get (note.gain) && r.get (note.formant) && r.get (note.trans) && r.get (noise);
