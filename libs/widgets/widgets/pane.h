@@ -105,7 +105,8 @@ private:
 	struct Divider : public Gtk::EventBox {
 		Divider ();
 
-		float fract;
+		float fract;  /* as shown */
+		float wanted; /* as set or dragged, before the minimum sizes */
 		bool dragging;
 		DividerMode mode;
 		float absolute_child_size;
@@ -121,6 +122,7 @@ private:
 	void add_divider ();
 	void handle_child_visibility ();
 	float constrain_fract (Dividers::size_type, float fract);
+	void apply_divider (Dividers::size_type, Divider&, float fract);
 
 	static void* notify_child_destroyed (void*);
 	void* child_destroyed (Gtk::Widget*);

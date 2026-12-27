@@ -577,7 +577,8 @@ Tabbable::set_state (const XMLNode& node, int version)
 		window_node->get_property (X_("tabbed"), tab_requested_by_state);
 		float fract;
 		if ( window_node->get_property (string_compose("%1%2", _menu_name, X_("-rightpane-pos")).c_str(), fract) ) {
-			fract = std::max (.05f, std::min (.95f, fract));
+			/* older versions saved a zone squeezed by a small window as its size */
+			fract = std::max (.05f, std::min (.92f, fract));
 			content_right_pane.set_divider (0, fract);
 		}
 		if ( window_node->get_property (string_compose("%1%2", _menu_name, X_("-leftpane-pos")).c_str(), fract) ) {

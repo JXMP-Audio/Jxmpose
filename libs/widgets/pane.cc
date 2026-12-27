@@ -146,7 +146,7 @@ Pane::add_divider ()
 	d->signal_leave_notify_event().connect (sigc::bind (sigc::mem_fun (*this, &Pane::handle_leave_event), d), false);
 	d->set_parent (*this);
 	d->show ();
-	d->fract = 0.5;
+	d->fract = d->wanted = 0.5;
 	dividers.push_back (d);
 }
 
@@ -246,10 +246,11 @@ Pane::on_size_allocate (Gtk::Allocation& alloc)
 	reallocate (alloc);
 	Container::on_size_allocate (alloc);
 
-	/* minimum pane size constraints */
+	/* minimum pane size constraints; from the position that was asked for, so that
+	 * a child squeezed in a small window gets its size back in a larger one */
 	for (Dividers::const_iterator d = dividers.begin(); d != dividers.end(); ++d, ++div) {
 		// XXX skip dividers that were just hidden in reallocate()
-		Pane::set_divider (div, (*d)->fract);
+		apply_divider (div, **d, (*d)->wanted);
 	}
 	// TODO this needs tweaking for panes with > 2 children
 	// if a child grows, re-check the ones before it.
@@ -604,6 +605,7 @@ Pane::handle_motion_event (GdkEventMotion* ev, Divider* d)
 	new_fract = constrain_fract (div, new_fract);
 	new_fract = min (1.0f, max (0.0f, new_fract));
 
+	d->wanted = new_fract;
 	if (new_fract != d->fract) {
 		d->fract = new_fract;
 		reallocate (get_allocation ());
@@ -616,9 +618,10 @@ Pane::handle_motion_event (GdkEventMotion* ev, Divider* d)
 void
 Pane::set_divider (Dividers::size_type div, float fract)
 {
-	Dividers::iterator d = dividers.begin();
+	Dividers::iterator  d = dividers.begin();
+	Dividers::size_type n = div;
 
-	for (d = dividers.begin(); d != dividers.end() && div != 0; ++d, --div) {
+	for (d = dividers.begin(); d != dividers.end() && n != 0; ++d, --n) {
 		/* relax */
 	}
 
@@ -629,12 +632,18 @@ Pane::set_divider (Dividers::size_type div, float fract)
 		return;
 	}
 
-	fract = max (0.0f, min (1.0f, fract));
+	(*d)->wanted = max (0.0f, min (1.0f, fract));
+	apply_divider (div, **d, (*d)->wanted);
+}
+
+void
+Pane::apply_divider (Dividers::size_type div, Divider& d, float fract)
+{
 	fract = constrain_fract (div, fract);
 	fract = max (0.0f, min (1.0f, fract));
 
-	if (fract != (*d)->fract) {
-		(*d)->fract = fract;
+	if (fract != d.fract) {
+		d.fract = fract;
 		/* our size hasn't changed, but our internal allocations have */
 		reallocate (get_allocation());
 		queue_draw ();
@@ -682,7 +691,7 @@ Pane::get_divider (Dividers::size_type div) const
 		return -1.0f;
 	}
 
-	return (*d)->fract;
+	return (*d)->wanted;
 }
 
 
@@ -730,6 +739,7 @@ Pane::forall_vfunc (gboolean include_internals, GtkCallback callback, gpointer c
 
 Pane::Divider::Divider ()
 	: fract (0.0)
+	, wanted (0.0)
 	, dragging (false)
 	, mode(Relative)
 	, absolute_child_size(-1)
