@@ -40,6 +40,7 @@ public:
 private:
 	void open_filter (bool);
 	void refill ();
+	void show_hint ();
 	void search_changed (std::string const&);
 	void chosen (ARDOUR::PluginInfoPtr, bool);
 

@@ -54,6 +54,10 @@ public:
 	static void add_plugin (ARDOUR::Session&, Gtk::Widget& from, PluginCatalog::Kind, std::string const& where, UsePlugins use);
 	static void choose_instrument (Gtk::Widget& from, bool allow_none, UseInstrument use);
 
+	/** a plugin is being added while the list stays open for more: the window of
+	 *  the plugin would take the focus, and with it close the list */
+	static bool adding_more () { return _adding_more; }
+
 protected:
 	bool on_key_press_event (GdkEventKey*);
 	bool on_button_press_event (GdkEventButton*);
@@ -67,7 +71,7 @@ private:
 
 	void open (Gtk::Widget& from);
 	void close ();
-	void refill (bool groups);
+	void refill ();
 	void search_changed (std::string const&);
 	void chosen (ARDOUR::PluginInfoPtr, bool more);
 	void manage_plugins ();
@@ -82,6 +86,8 @@ private:
 	Gtk::Label                  _where;
 	ArdourWidgets::ArdourButton _none;
 	ArdourWidgets::ArdourButton _manage;
+
+	static bool _adding_more;
 
 	PluginCatalog::Filter _filter;
 	UsePlugins            _use_plugins;

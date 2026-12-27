@@ -64,7 +64,10 @@ namespace PluginCatalog
 	std::string group_name (Filter const&);
 
 	std::vector<ARDOUR::PluginInfoPtr> list (Filter const&);
-	std::vector<std::string>           makers (Kind);
+
+	typedef std::pair<Filter, size_t> GroupCount;
+	/** all groups, the makers last, with the number of their plugins */
+	std::vector<GroupCount> groups (Kind);
 
 	ARDOUR::PluginInfoPtr find (ARDOUR::PluginType, std::string const& unique_id);
 	ARDOUR::PluginInfoPtr default_instrument ();
@@ -74,7 +77,7 @@ namespace PluginCatalog
 
 	/** Add to every selected track or bus: instruments first in the chain (after a Chord Player),
 	 * effects before the fader.
-	 * @return number of tracks that got the plugin
+	 * @return number of tracks that got the plugin, -1 if none is selected
 	 */
 	int add_to_selected (ARDOUR::Session&, ARDOUR::PluginInfoPtr const&);
 

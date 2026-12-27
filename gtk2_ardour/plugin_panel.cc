@@ -82,6 +82,7 @@ PluginPanel::PluginPanel ()
 		}
 		refill ();
 	});
+	_list.Refilled.connect (sigc::mem_fun (*this, &PluginPanel::show_hint));
 	_list.Chosen.connect (sigc::mem_fun (*this, &PluginPanel::chosen));
 
 	open_filter (false);
@@ -106,6 +107,11 @@ PluginPanel::refill ()
 {
 	_filter_button.set_text (PluginCatalog::group_name (_filter) + u8" \u00B7 " + PluginCatalog::kind_name (_filter.kind) + u8"  \u25BE");
 	_list.show_plugins (_filter);
+}
+
+void
+PluginPanel::show_hint ()
+{
 	_hint.set_text (_list.n_plugins () == 0 ? _("Nothing found") : _("Double-click or drag to add"));
 }
 
@@ -128,9 +134,10 @@ PluginPanel::chosen (PluginInfoPtr pip, bool)
 	if (!_session) {
 		return;
 	}
-	if (PluginCatalog::add_to_selected (*_session, pip) > 0) {
-		_hint.set_text (_("Double-click or drag to add"));
+	int const n = PluginCatalog::add_to_selected (*_session, pip);
+	if (n > 0) {
+		show_hint ();
 	} else {
-		_hint.set_text (_("Select a track first"));
+		_hint.set_text (n < 0 ? _("Select a track first") : _("The plugin could not be added"));
 	}
 }

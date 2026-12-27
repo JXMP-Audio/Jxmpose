@@ -2873,7 +2873,7 @@ ProcessorBox::use_plugins (const SelectedPlugins& plugins)
 			weird_plugin_dialog (**p, err_streams);
 			// XXX SHAREDPTR delete plugin here .. do we even need to care?
 			return true;
-		} else if (plugins.size() == 1 && UIConfiguration::instance().get_open_gui_after_adding_plugin()) {
+		} else if (plugins.size() == 1 && !PluginPicker::adding_more () && UIConfiguration::instance().get_open_gui_after_adding_plugin()) {
 			if (processor->what_can_be_automated ().size () == 0) {
 				; /* plugin without controls, don't show ui */
 			}

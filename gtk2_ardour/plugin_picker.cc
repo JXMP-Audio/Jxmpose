@@ -54,6 +54,8 @@ PluginPicker::instance ()
 	return *p;
 }
 
+bool PluginPicker::_adding_more = false;
+
 PluginPicker::PluginPicker ()
 	: Gtk::Window (Gtk::WINDOW_TOPLEVEL)
 	, _search (_("Search name, maker or type"))
@@ -119,14 +121,14 @@ PluginPicker::PluginPicker ()
 	_search.signal_search_string_updated ().connect (sigc::mem_fun (*this, &PluginPicker::search_changed));
 	_kinds.Picked.connect ([this] (PluginCatalog::Kind k) {
 		_filter.kind = k;
-		refill (true);
+		refill ();
 	});
 	_groups.Picked.connect ([this] (PluginCatalog::Group g, std::string const& maker) {
 		_filter.group = g;
 		_filter.maker = maker;
 		_filter.search.clear ();
 		_search.set_text ("");
-		refill (false);
+		refill ();
 	});
 	_list.Chosen.connect (sigc::mem_fun (*this, &PluginPicker::chosen));
 	_none.signal_clicked.connect ([this] () { chosen (PluginInfoPtr (), false); });
@@ -175,7 +177,7 @@ PluginPicker::open (Gtk::Widget& from)
 		_filter.group = PluginCatalog::AllPlugins;
 		_filter.maker.clear ();
 	}
-	refill (true);
+	refill ();
 
 	Gtk::Window* parent = dynamic_cast<Gtk::Window*> (from.get_toplevel ());
 	if (parent) {
@@ -218,14 +220,10 @@ PluginPicker::close ()
 }
 
 void
-PluginPicker::refill (bool groups)
+PluginPicker::refill ()
 {
 	_kinds.set_kind (_filter.kind);
-	if (groups) {
-		_groups.show_groups (_filter);
-	} else if (!_filter.search.empty ()) {
-		_groups.get_selection ()->unselect_all ();
-	}
+	_groups.show_groups (_filter);
 	_list.show_plugins (_filter);
 
 	std::string heading;
@@ -246,8 +244,7 @@ PluginPicker::search_changed (std::string const& s)
 		return;
 	}
 	_filter.search = s;
-	/* back from a search: the group is selected again */
-	refill (s.empty ());
+	refill ();
 }
 
 void
@@ -280,7 +277,9 @@ PluginPicker::chosen (PluginInfoPtr pip, bool more)
 	}
 	SelectedPlugins plugins;
 	plugins.push_back (p);
+	_adding_more = more;
 	use (plugins);
+	_adding_more = false;
 }
 
 void

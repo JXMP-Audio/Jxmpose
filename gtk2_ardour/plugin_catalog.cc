@@ -17,7 +17,7 @@
  */
 
 #include <algorithm>
-#include <set>
+#include <map>
 
 #include "pbd/compose.h"
 
@@ -98,6 +98,12 @@ last_used (PluginInfoPtr const& p)
 	int64_t  lru       = 0;
 	uint64_t use_count = 0;
 	return PluginManager::instance ().stats (p, lru, use_count) ? lru : 0;
+}
+
+size_t
+max_recent ()
+{
+	return std::max (1, UIConfiguration::instance ().get_max_plugin_recent ());
 }
 
 } // namespace
@@ -212,27 +218,45 @@ PluginCatalog::list (Filter const& f)
 
 	if (!searching && f.group == Recent) {
 		std::stable_sort (rv.begin (), rv.end (), [] (PluginInfoPtr const& a, PluginInfoPtr const& b) { return last_used (a) > last_used (b); });
-		rv.resize (std::min (rv.size (), (size_t) std::max (1, UIConfiguration::instance ().get_max_plugin_recent ())));
+		rv.resize (std::min (rv.size (), max_recent ()));
 	} else {
 		std::sort (rv.begin (), rv.end (), by_name);
 	}
 	return rv;
 }
 
-std::vector<std::string>
-PluginCatalog::makers (Kind k)
+std::vector<PluginCatalog::GroupCount>
+PluginCatalog::groups (Kind k)
 {
-	std::set<std::string> names;
-	for (auto const& p : usable ()) {
-		if (of_kind (p, k)) {
-			names.insert (maker (p));
-		}
-	}
-	std::vector<std::string> rv (names.begin (), names.end ());
-	std::sort (rv.begin (), rv.end (), [] (std::string const& a, std::string const& b) {
+	size_t builtin = 0, favorites = 0, recent = 0, all = 0;
+
+	auto const less = [] (std::string const& a, std::string const& b) {
 		int const c = cmp_nocase_utf8 (a, b);
 		return c == 0 ? a < b : c < 0;
-	});
+	};
+	std::map<std::string, size_t, bool (*) (std::string const&, std::string const&)> by_maker (less);
+
+	for (auto const& p : usable ()) {
+		if (!of_kind (p, k)) {
+			continue;
+		}
+		++all;
+		builtin += is_builtin (p) ? 1 : 0;
+		favorites += is_favorite (p) ? 1 : 0;
+		recent += last_used (p) > 0 ? 1 : 0;
+		++by_maker[maker (p)];
+	}
+
+	std::vector<GroupCount> rv;
+	rv.push_back (GroupCount (Filter (k, BuiltIn), builtin));
+	rv.push_back (GroupCount (Filter (k, Favorites), favorites));
+	rv.push_back (GroupCount (Filter (k, Recent), std::min (recent, max_recent ())));
+	rv.push_back (GroupCount (Filter (k, AllPlugins), all));
+	for (auto const& m : by_maker) {
+		Filter f (k, Maker);
+		f.maker = m.first;
+		rv.push_back (GroupCount (f, m.second));
+	}
 	return rv;
 }
 
@@ -299,13 +323,14 @@ instrument_index (std::shared_ptr<Route> r)
 int
 PluginCatalog::add_to_selected (Session& s, PluginInfoPtr const& pip)
 {
-	int                              n      = 0;
+	int                              n      = -1;
 	std::shared_ptr<RouteList const> routes = s.get_routes ();
 
 	for (auto const& rt : *routes) {
 		if (!rt->is_selected () || rt->is_monitor () || rt->is_auditioner () || rt->is_surround_master ()) {
 			continue;
 		}
+		n           = std::max (n, 0);
 		PluginPtr p = pip->load (s);
 		if (!p) {
 			continue;

@@ -127,6 +127,7 @@ PluginListView::refill ()
 		row[_columns.plugin] = PluginPresetPtr (new PluginPreset (p));
 		set_star (row);
 	}
+	Refilled (); /* EMIT SIGNAL */
 }
 
 void
@@ -234,38 +235,77 @@ PluginGroupView::PluginGroupView ()
 	set_can_focus (false);
 	set_enable_search (false);
 	get_selection ()->set_mode (Gtk::SELECTION_SINGLE);
+
+	PluginManager& mgr (PluginManager::instance ());
+	auto           changed = [this] () {
+		/* a closed list is filled when it opens */
+		if (get_mapped ()) {
+			refill ();
+		}
+	};
+	mgr.PluginListChanged.connect (_manager_connections, invalidator (*this), changed, gui_context ());
+	mgr.PluginStatusChanged.connect (_manager_connections, invalidator (*this), std::bind (changed), gui_context ());
+	mgr.PluginStatsChanged.connect (_manager_connections, invalidator (*this), changed, gui_context ());
+	PluginCatalog::Release.connect (sigc::mem_fun (*this, &PluginGroupView::release));
+}
+
+void
+PluginGroupView::release ()
+{
+	_manager_connections.drop_connections ();
 }
 
 void
 PluginGroupView::show_groups (PluginCatalog::Filter const& f)
 {
-	using namespace PluginCatalog;
+	_filter = f;
+	refill ();
+}
 
-	auto add = [&] (Filter const& g) {
-		size_t const        n   = PluginCatalog::list (g).size ();
-		Gtk::TreeModel::Row row = *_model->append ();
-		row[_columns.name]    = group_name (g);
-		row[_columns.count]   = string_compose ("%1", n);
-		row[_columns.group]   = g.group;
-		row[_columns.heading] = false;
-		if (g.group == f.group && g.maker == f.maker && f.search.empty ()) {
-			get_selection ()->select (row);
-		}
+void
+PluginGroupView::refill ()
+{
+	struct Line {
+		std::string name;
+		std::string count;
+		int         group;
+		std::string maker;
 	};
 
-	_model->clear ();
-	for (Group g : { BuiltIn, Favorites, Recent, AllPlugins }) {
-		add (Filter (f.kind, g));
+	std::vector<Line> lines;
+	for (auto const& g : PluginCatalog::groups (_filter.kind)) {
+		if (g.first.group == PluginCatalog::Maker && lines.back ().group != PluginCatalog::Maker) {
+			lines.push_back (Line { _("Makers:"), "", -1, "" });
+		}
+		lines.push_back (Line { PluginCatalog::group_name (g.first), string_compose ("%1", g.second), g.first.group, g.first.maker });
 	}
 
-	Gtk::TreeModel::Row row = *_model->append ();
-	row[_columns.name]    = _("Makers:");
-	row[_columns.heading] = true;
+	/* mostly only the numbers change: then the list stays where it is scrolled to */
+	bool   same = lines.size () == _model->children ().size ();
+	size_t n    = 0;
+	for (auto i = _model->children ().begin (); same && i != _model->children ().end (); ++i, ++n) {
+		std::string const name = (*i)[_columns.name];
+		same = name == lines[n].name;
+	}
+	if (!same) {
+		_model->clear ();
+		for (size_t i = 0; i < lines.size (); ++i) {
+			_model->append ();
+		}
+	}
 
-	for (auto const& m : makers (f.kind)) {
-		Filter g (f.kind, Maker);
-		g.maker = m;
-		add (g);
+	get_selection ()->unselect_all ();
+	n = 0;
+	for (auto i = _model->children ().begin (); i != _model->children ().end (); ++i, ++n) {
+		Line const&         l   = lines[n];
+		Gtk::TreeModel::Row row = *i;
+		row[_columns.name]      = l.name;
+		row[_columns.count]     = l.count;
+		row[_columns.group]     = l.group;
+		row[_columns.heading]   = l.group < 0;
+		if (l.group == _filter.group && l.maker == _filter.maker && _filter.search.empty ()) {
+			get_selection ()->select (row);
+		}
 	}
 }
 

@@ -2331,7 +2331,7 @@ PluginManager::PluginStatusType
 PluginManager::get_status (const PluginInfoPtr& pi) const
 {
 	PluginStatus ps (pi->type, pi->unique_id);
-	PluginStatusList::const_iterator i = find (statuses.begin(), statuses.end(), ps);
+	PluginStatusList::const_iterator i = statuses.find (ps);
 	if (i == statuses.end()) {
 		return Normal;
 	} else {
@@ -2611,8 +2611,8 @@ PluginManager::stats_use_plugin (PluginInfoPtr const& pip)
 bool
 PluginManager::stats (PluginInfoPtr const& pip, int64_t& lru, uint64_t& use_count) const
 {
-	PluginStats ps (pip->type, pip->unique_id, time (NULL));
-	PluginStatsList::const_iterator i = find (statistics.begin(), statistics.end(), ps);
+	PluginStats ps (pip->type, pip->unique_id);
+	PluginStatsList::const_iterator i = statistics.find (ps);
 	if (i == statistics.end()) {
 		return false;
 	}

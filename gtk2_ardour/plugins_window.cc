@@ -203,9 +203,9 @@ PluginsWindow::PluginsWindow ()
 	});
 
 	PluginManager& mgr (PluginManager::instance ());
-	mgr.PluginListChanged.connect (_manager_connections, invalidator (*this), std::bind (&PluginsWindow::refill, this), gui_context ());
-	mgr.PluginScanLogChanged.connect (_manager_connections, invalidator (*this), std::bind (&PluginsWindow::refill, this), gui_context ());
-	mgr.PluginStatusChanged.connect (_manager_connections, invalidator (*this), std::bind (&PluginsWindow::refill, this), gui_context ());
+	mgr.PluginListChanged.connect (_manager_connections, invalidator (*this), std::bind (&PluginsWindow::refresh, this), gui_context ());
+	mgr.PluginScanLogChanged.connect (_manager_connections, invalidator (*this), std::bind (&PluginsWindow::refresh, this), gui_context ());
+	mgr.PluginStatusChanged.connect (_manager_connections, invalidator (*this), std::bind (&PluginsWindow::refresh, this), gui_context ());
 	PluginCatalog::Release.connect (sigc::mem_fun (*this, &PluginsWindow::release));
 
 	set_show (All);
@@ -242,6 +242,23 @@ PluginsWindow::refill ()
 		for (auto const& p : e->nfo ()) {
 			add_row (e, p);
 		}
+	}
+}
+
+/** the same list again: stay at the same place of it */
+void
+PluginsWindow::refresh ()
+{
+	Gtk::TreeModel::Path first, last;
+	bool const           scrolled = _list.get_realized () && _list.get_visible_range (first, last) && first[0] > 0;
+
+	refill ();
+
+	int const n = _model->children ().size ();
+	if (scrolled && n > 0) {
+		Gtk::TreeModel::Path path;
+		path.push_back (std::min (first[0], n - 1));
+		_list.scroll_to_row (path, 0.0);
 	}
 }
 

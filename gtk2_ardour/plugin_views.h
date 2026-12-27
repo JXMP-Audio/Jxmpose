@@ -50,6 +50,9 @@ public:
 	/** a plugin was chosen; true: the user holds Ctrl to choose more of them */
 	sigc::signal<void, ARDOUR::PluginInfoPtr, bool> Chosen;
 
+	/** the rows changed, also after a scan */
+	sigc::signal<void> Refilled;
+
 protected:
 	bool on_button_press_event (GdkEventButton*);
 
@@ -114,8 +117,13 @@ private:
 		Gtk::TreeModelColumn<bool>        heading;
 	};
 
+	void refill ();
+	void release ();
+
 	Columns                      _columns;
 	Glib::RefPtr<Gtk::ListStore> _model;
+	PluginCatalog::Filter        _filter;
+	PBD::ScopedConnectionList    _manager_connections;
 };
 
 /** Effects | Instruments | All */

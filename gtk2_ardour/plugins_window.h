@@ -80,6 +80,7 @@ private:
 	};
 
 	void refill ();
+	void refresh ();
 	void set_show (Show);
 	void add_row (std::shared_ptr<ARDOUR::PluginScanLogEntry>, ARDOUR::PluginInfoPtr);
 	bool list_button_press (GdkEventButton*);
