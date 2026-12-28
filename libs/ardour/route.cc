@@ -1441,6 +1441,34 @@ Route::ab_plugins (bool forward)
 }
 
 
+namespace {
+
+/** Chord players that are silent while they are taken out of a track. They go on afterwards, for the case that they
+ *  could not be removed. To be used without the process lock: the process thread ends the notes. */
+class HeldChordPlayers
+{
+public:
+	~HeldChordPlayers ()
+	{
+		for (auto const& cp : _players) {
+			cp->release ();
+		}
+	}
+
+	void hold (std::shared_ptr<Processor> const& proc)
+	{
+		if (std::shared_ptr<ChordPlayer> cp = std::dynamic_pointer_cast<ChordPlayer> (proc)) {
+			_players.push_back (cp);
+			cp->hold ();
+		}
+	}
+
+private:
+	std::vector<std::shared_ptr<ChordPlayer>> _players;
+};
+
+} // namespace
+
 /** Remove processors with a given placement.
  * @param p Placement of processors to remove.
  */
@@ -1571,10 +1599,9 @@ Route::remove_processor (std::shared_ptr<Processor> processor, ProcessorStreams*
 		return 1;
 	}
 
+	HeldChordPlayers held; /* or its notes hang */
 	if (need_process_lock) {
-		if (std::shared_ptr<ChordPlayer> cp = std::dynamic_pointer_cast<ChordPlayer> (processor)) {
-			cp->retire (); /* or its notes hang */
-		}
+		held.hold (processor);
 	}
 
 	bool routing_processor_removed = false;
@@ -1768,6 +1795,11 @@ Route::remove_processors (const ProcessorList& to_be_deleted, ProcessorStreams* 
 
 	if (!_session.engine().running()) {
 		return 1;
+	}
+
+	HeldChordPlayers held; /* or their notes hang */
+	for (auto const& proc : to_be_deleted) {
+		held.hold (proc);
 	}
 
 	bool routing_processor_removed = false;

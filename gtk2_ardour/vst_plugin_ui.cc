@@ -173,10 +173,12 @@ void
 VSTPluginUI::set_content_scale ()
 {
 	const float scale = UIConfiguration::instance ().get_ui_scale ();
-	if (fabsf (scale - 1.f) < .01f) {
+	VSTState*   state = _vst->state ();
+	if (state->content_scale == 0 && fabsf (scale - 1.f) < .01f) {
 		return; /* the size that plugins have anyway */
 	}
-	AEffect* plugin = _vst->state ()->plugin;
+	state->content_scale = scale;
+	AEffect* plugin      = state->plugin;
 	plugin->dispatcher (plugin, effVendorSpecific, 0x50726553 /* PreS */, 0x41654373 /* AeCs */, 0, scale);
 }
 

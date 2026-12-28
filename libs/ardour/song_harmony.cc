@@ -222,6 +222,10 @@ SongHarmony::compose (std::vector<Piece> const& pieces)
 
 	for (auto const& p : pieces) {
 		if (p.from < 0) {
+			if (at == 0 && !scales.empty () && scales.front ().tick == 0) {
+				/* time inserted at the start: the scale of the song holds there, too */
+				add_scale (0, scales.front ().key);
+			}
 			at += p.to;
 			continue;
 		}

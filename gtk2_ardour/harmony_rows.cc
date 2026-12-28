@@ -228,6 +228,12 @@ HarmonyRows::redisplay ()
 	_selected[Chords].swap (c);
 	_selected[Scales].swap (s);
 
+	if (_drag != None && !_selected[_drag_row].count (_drag_tick)) {
+		/* what is dragged has gone meanwhile, e.g. by an undo */
+		_bar[_drag_row]->ungrab ();
+		_drag = None;
+	}
+
 	draw_chords ();
 	draw_scales ();
 }

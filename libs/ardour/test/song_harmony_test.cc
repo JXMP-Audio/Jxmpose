@@ -225,6 +225,11 @@ SongHarmonyTest::scalesFollowSections ()
 	SAME ("0:0 60:2", show_scales (h));
 	CPPUNIT_ASSERT (h.remove_time (20, 10));
 	SAME ("0:0 50:2", show_scales (h));
+
+	/* at the very start: the first scale holds in the new bars, too */
+	h.set_scales ({ ScaleChange { 0, k (4) }, ScaleChange { 50, k (2) } });
+	CPPUNIT_ASSERT (h.insert_time (0, 10));
+	SAME ("0:4 60:2", show_scales (h));
 }
 
 void

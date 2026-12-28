@@ -667,6 +667,7 @@ MidiTrack::watch_frozen_content ()
 	/* the notes: see DiskReader::MidiRendered */
 	for (auto const& cp : chord_players ()) {
 		cp->Changed.connect_same_thread (_frozen_connections, std::bind (&MidiTrack::check_frozen_content, this));
+		cp->ActiveChanged.connect_same_thread (_frozen_connections, std::bind (&MidiTrack::check_frozen_content, this));
 	}
 }
 

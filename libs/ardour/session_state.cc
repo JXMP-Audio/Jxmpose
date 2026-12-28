@@ -6205,6 +6205,8 @@ Session::save_as (SaveAs& saveas)
 
 			{
 				PBD::Unwinder<bool> uw (_no_save_signal, true);
+				/* the file of this session is still the old one */
+				PBD::Unwinder<bool> uc (_chord_tracks_converted, _chord_tracks_converted);
 				save_state_full ("", saveas.include_media ? SaveSnapshot : SaveAsSession);
 			}
 

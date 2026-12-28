@@ -370,6 +370,7 @@ AudioTrack::watch_frozen_content ()
 	}
 	for (auto const& cp : chord_players ()) {
 		cp->Changed.connect_same_thread (_frozen_connections, std::bind (&AudioTrack::check_frozen_content, this));
+		cp->ActiveChanged.connect_same_thread (_frozen_connections, std::bind (&AudioTrack::check_frozen_content, this));
 	}
 }
 

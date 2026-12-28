@@ -4192,13 +4192,13 @@ Editor::delete_ ()
 	//we need this because the editor-mixer strip is in the editor window, so it doesn't get the bindings from the mix window
 	bool deleted = false;
 
-	/* chords and scale changes of the rows above the tracks: selecting anything else unselects them */
-	if (_harmony_rows->delete_selected ()) {
-		return;
-	}
-
 	if (current_mixer_strip && current_mixer_strip == MixerStrip::entered_mixer_strip()) {
 		deleted = current_mixer_strip->delete_processors ();
+	}
+
+	/* chords and scale changes of the rows above the tracks: selecting anything else in the editor unselects them */
+	if (!deleted && _harmony_rows->delete_selected ()) {
+		return;
 	}
 
 	if (internal_editing()) {

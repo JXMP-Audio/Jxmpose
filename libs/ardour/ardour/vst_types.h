@@ -125,6 +125,8 @@ struct LIBARDOUR_API _VSTState
 	pthread_cond_t    plugin_dispatcher_called;
 	pthread_cond_t    window_created;
 	int               been_activated;
+
+	float content_scale; ///< the size of the interface that the plugin was told, 0: none yet
 };
 
 typedef struct _VSTState VSTState;
