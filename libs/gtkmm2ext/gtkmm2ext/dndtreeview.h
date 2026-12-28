@@ -85,6 +85,7 @@ class LIBGTKMM2EXT_API DnDTreeViewBase : public Gtk::TreeView
 	bool on_drag_motion(const Glib::RefPtr<Gdk::DragContext>& context, int x, int y, guint time);
 	bool on_drag_drop(const Glib::RefPtr<Gdk::DragContext>& context, int x, int y, guint time);
 
+	/** @param c the column shown while dragging: its place in the view, not in the model */
 	void set_drag_column (int c) {
 		_drag_column = c;
 	}

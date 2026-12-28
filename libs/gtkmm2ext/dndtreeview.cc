@@ -61,11 +61,18 @@ DnDTreeViewBase::on_drag_begin (Glib::RefPtr<Gdk::DragContext> const & context) 
 			return;
 		}
 
+		TreeViewColumn* clm = get_column(_drag_column);
+		if (!clm) {
+			/* no such column in the view: the usual icon */
+			Gtk::TreeView::on_drag_begin (context);
+			start_object_drag ();
+			return;
+		}
+
 		TreeIter iter = get_model()->get_iter (path);
 		int x_offset, y_offset, width, height;
 
 		Gdk::Rectangle unused;
-		TreeViewColumn* clm = get_column(_drag_column);
 
 		clm->cell_set_cell_data (get_model(), iter, false, false);
 		clm->cell_get_size (unused, x_offset, y_offset, width, height);

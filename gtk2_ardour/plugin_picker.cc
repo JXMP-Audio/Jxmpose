@@ -200,7 +200,8 @@ PluginPicker::open (Gtk::Widget& from)
 	move (x, y);
 	_search.grab_focus ();
 	/* clicks in the other windows of the program come here and close this,
-	 * also when a dialog has the grab
+	 * also when a dialog has the grab. Losing the focus must not close it:
+	 * where the focus follows the mouse (Hyprland), moving the mouse is enough
 	 */
 	gtk_grab_add (GTK_WIDGET (gobj ()));
 }
@@ -328,14 +329,6 @@ PluginPicker::on_button_press_event (GdkEventButton* ev)
 		return true;
 	}
 	return Gtk::Window::on_button_press_event (ev);
-}
-
-bool
-PluginPicker::on_focus_out_event (GdkEventFocus* ev)
-{
-	bool const rv = Gtk::Window::on_focus_out_event (ev);
-	close ();
-	return rv;
 }
 
 bool

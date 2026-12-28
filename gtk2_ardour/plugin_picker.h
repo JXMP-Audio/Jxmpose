@@ -40,7 +40,7 @@ namespace ARDOUR {
 
 /** The small window that opens at the mouse to add a plugin or to choose an
  * instrument. It closes after the choice (Ctrl+click: stays open to add
- * more), with Escape, or with a click anywhere else.
+ * more), with Escape, or with a click in another window of the program.
  */
 class PluginPicker : public Gtk::Window
 {
@@ -55,13 +55,12 @@ public:
 	static void choose_instrument (Gtk::Widget& from, bool allow_none, UseInstrument use);
 
 	/** a plugin is being added while the list stays open for more: the window of
-	 *  the plugin would take the focus, and with it close the list */
+	 *  the plugin would cover it and take the keys */
 	static bool adding_more () { return _adding_more; }
 
 protected:
 	bool on_key_press_event (GdkEventKey*);
 	bool on_button_press_event (GdkEventButton*);
-	bool on_focus_out_event (GdkEventFocus*);
 	bool on_delete_event (GdkEventAny*);
 
 private:

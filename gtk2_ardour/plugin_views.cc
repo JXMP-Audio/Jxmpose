@@ -72,7 +72,7 @@ PluginListView::PluginListView (bool wide, bool one_click)
 
 	if (!one_click) {
 		add_object_drag (_columns.plugin.index (), "x-ardour/plugin.favorite", Gtk::TARGET_SAME_APP);
-		set_drag_column (_columns.name.index ());
+		set_drag_column (1); /* the name: the place in the view, not in the model */
 	}
 
 	PluginManager& mgr (PluginManager::instance ());
